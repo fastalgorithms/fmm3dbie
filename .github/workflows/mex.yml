@@ -1,5 +1,5 @@
 name: Generate Matlab mex files
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   mex-ci:
     name: ${{ matrix.os }}
