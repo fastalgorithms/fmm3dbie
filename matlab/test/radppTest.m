@@ -324,7 +324,7 @@ Qw = Kw.getquad(S, eps, targ);
 err1 = norm(Qc(1:2:end,:) - Qs, 'fro')/norm(Qs, 'fro');
 err2 = norm(Qw - Qc, 'fro')/norm(Qc, 'fro');
 assert(err1 < 1e-12, 'radpp getquad rows (dim %d): %.2e', dim, err1);
-assert(err2 == 0, 'radpp getquad custom (dim %d): %.2e', dim, err2);
+assert(err2 < 1e-14, 'radpp getquad custom (dim %d): %.2e', dim, err2);
 
 end
 

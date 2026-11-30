@@ -1,12 +1,12 @@
 name: Generate Matlab mex files
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   mex-ci:
     name: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
@@ -42,7 +42,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           ln -s $(which gfortran-14) $(dirname $(which gfortran-14))/gfortran 2>/dev/null || true
-          sed 's/\/Applications\/MATLAB_R\*/\/Users\/runner\/hostedtoolcache\/MATLAB\/2023.2.999\/arm64\/MATLAB.app/' make.inc.macos_arm64.gnu > make.inc
+          if [ "$(uname -m)" = arm64 ]; then arch=arm64; inc=make.inc.macos_arm64.gnu; else arch=x64; inc=make.inc.macos.gnu; fi
+          sed "s/\/Applications\/MATLAB_R\*/\/Users\/runner\/hostedtoolcache\/MATLAB\/2023.2.999\/$arch\/MATLAB.app/" $inc > make.inc
           sed -i -e 's/MEXLIBS += \$(MLBLAS.*/MEXLIBS = `gfortran --print-file-name libquadmath.a` `gfortran --print-file-name libstdc++.a` `gfortran --print-file-name libatomic.a` `gfortran --print-file-name libgfortran.a` `gfortran --print-file-name libgomp.a` `gfortran --print-file-name libgcc.a` -ld_classic -lmwblas -lmwlapack/' makefile
           make matlab
           cp make.inc fmm2d/
@@ -56,7 +57,7 @@ jobs:
       - name: Run Matlab test
         uses: matlab-actions/run-command@v2
         with:
-          command: addpath(fullfile(pwd, 'fmm2d', 'matlab')), cd('matlab/test'), runtests;
+          command: addpath(fullfile(pwd, 'fmm2d', 'matlab')), run('matlab/startup.m'), cd('matlab/test'), assertSuccess(runtests);
       - name: Upload mex files
         uses: actions/upload-artifact@v4
         with:
