@@ -492,7 +492,7 @@ c
 c   near quadrature corrections
 c
       call test_stok_corr(i6)
-      ntests=12
+      ntests=13
       nsuccess = i1+i2+i3+i4+i5+i6
 
       open(unit=33,file='../../print_testres.txt',access='append')

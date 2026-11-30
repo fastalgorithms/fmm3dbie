@@ -227,7 +227,7 @@
 !        order of discretization for oversampled sources
 !
 !  Output arguments
-!    - wnear: real *8(6,nquad)
+!    - wnear: real *8(9,nquad)
 !        The near quadrature corrections, stored as in
 !        getnearquad_stok_combtrac
 !
@@ -246,9 +246,9 @@
       integer *8, intent(in) :: iquad(nnz+1)
       real *8, intent(in) :: dpars(2)
       integer *8, intent(in) :: novers(npatches)
-      real *8, intent(out) :: wnear(6,nquad)
+      real *8, intent(out) :: wnear(9,nquad)
 
-      integer *8 ndd, ndz, ndi, nker, i, ijloc(2,6)
+      integer *8 ndd, ndz, ndi, nker, i, j, ijloc(2,9)
       complex *16 zpars(1)
       procedure (), pointer :: fker
       external st3d_combtrac
@@ -258,25 +258,19 @@
         uvs_targ, eps, dpars, iquadtype, nnz, row_ptr, col_ind, iquad, &
         rfac0, nquad, wnear)
 
-      ijloc(1,1) = 1
-      ijloc(2,1) = 1
-      ijloc(1,2) = 1
-      ijloc(2,2) = 2
-      ijloc(1,3) = 1
-      ijloc(2,3) = 3
-      ijloc(1,4) = 2
-      ijloc(2,4) = 2
-      ijloc(1,5) = 2
-      ijloc(2,5) = 3
-      ijloc(1,6) = 3
-      ijloc(2,6) = 3
+      do i = 1,3
+        do j = 1,3
+          ijloc(1,3*(i-1)+j) = i
+          ijloc(2,3*(i-1)+j) = j
+        enddo
+      enddo
 
       fker => st3d_combtrac
       ndd = 2
       ndz = 0
       ndi = 2
-      nker = 6
-      do i = 1,6
+      nker = 9
+      do i = 1,9
         call dgetnearquadsub(npatches, norders, ixyzs, iptype, npts, &
           srccoefs, srcvals, ndtarg, ntarg, targs, novers, fker, ndd, &
           dpars, ndz, zpars, ndi, ijloc(1,i), nnz, row_ptr, col_ind, &

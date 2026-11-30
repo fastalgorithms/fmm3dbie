@@ -4,12 +4,14 @@
 !  for the Stokes wrappers on a stellarator.
 !
 !  Applying the operators and solving with corrections must reproduce
-!  the add and subtract evaluators to rounding (tests 1-6), and the
+!  the add and subtract evaluators to rounding (tests 1-6), the
 !  simple velocity solver, which uses the corrections, must solve an
-!  exterior problem with a known solution (test 7).
+!  exterior problem with a known solution (test 7), and the combined
+!  traction corrections must be its near quadrature minus the
+!  oversampled smooth rule for all 9 kernel entries (test 8).
 !
 !  Output:
-!    - nsuccess: number of successful tests out of 7
+!    - nsuccess: number of successful tests out of 8
 !
       implicit real *8 (a-h,o-z)
       implicit integer *8 (i-n)
@@ -29,12 +31,15 @@
       real *8, allocatable :: sig(:,:), p0(:,:), p1(:,:)
       real *8, allocatable :: pt0(:,:), pt1(:,:), rhs(:,:)
       real *8, allocatable :: soln0(:,:), soln1(:,:), errs(:)
+      real *8, allocatable :: wq9(:,:), wc9(:,:)
       real *8 dpars(3), xyz_in(3), xyz_out(3), force(3)
       real *8 uex(3), unum(3,1), gij, uvs_out(2,1)
       complex *16 zpars(1)
       integer *8 ipars(3), nuv(2), iptype0, ij(2)
       integer *8 int8_0, int8_1, int8_2, int8_3, int8_12
-      integer *8 ipatch_out(1)
+      integer *8 ipatch_out(1), ijloc9(2,9)
+      procedure (), pointer :: fker
+      external st3d_combtrac
 
       int8_0 = 0
       int8_1 = 1
@@ -329,6 +334,38 @@
       call prin2('stok_comb_vel_solver, error at exterior target=*', &
         err, 1)
       if (err.lt.1.0d-2) nsuccess = nsuccess + 1
+
+!
+!  8. stok_combtrac: the corrections are the near quadrature minus the
+!  oversampled smooth rule, for all 9 entries of the traction kernel
+!
+      dpars(1) = 1.1d0
+      dpars(2) = -0.7d0
+      allocate(wq9(9,nquad_t), wc9(9,nquad_t))
+      call getnearquad_stok_combtrac(npatches, norders, ixyzs, iptype, &
+        npts, srccoefs, srcvals, int8_12, ntarg, targs, ipatch_id, &
+        uvs_targ, eps, dpars, iquadtype, nnz_t, row_ptr_t, col_ind_t, &
+        iquad_t, rfac0, nquad_t, wq9)
+      call getnearcorr_stok_combtrac(npatches, norders, ixyzs, iptype, &
+        npts, srccoefs, srcvals, int8_12, ntarg, targs, ipatch_id, &
+        uvs_targ, eps, dpars, iquadtype, nnz_t, row_ptr_t, col_ind_t, &
+        iquad_t, rfac0, nquad_t, novers, wc9)
+      fker => st3d_combtrac
+      nker9 = 9
+      do i = 1,3
+        do j = 1,3
+          ijloc9(1,3*(i-1)+j) = i
+          ijloc9(2,3*(i-1)+j) = j
+        enddo
+      enddo
+      do i = 1,9
+        call dgetnearquadsub(npatches, norders, ixyzs, iptype, npts, &
+          srccoefs, srcvals, int8_12, ntarg, targs, novers, fker, &
+          int8_2, dpars, int8_0, zpars, int8_2, ijloc9(1,i), nnz_t, &
+          row_ptr_t, col_ind_t, iquad_t, nquad_t, nker9, i, wq9)
+      enddo
+      call report_ddiff('stok_combtrac corrections, 9 entries*', &
+        9*nquad_t, wq9, wc9, 1.0d-14, nsuccess)
 
       return
       end
