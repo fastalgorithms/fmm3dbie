@@ -7,6 +7,7 @@
 test_smooth_sparse_quad();
 test_getquad_sub_flags();
 test_getquad_corrections();
+test_getquad_corrections_pattern();
 test_kernel_order();
 test_radpp_corrections();
 
@@ -210,3 +211,44 @@ for k = 1:numel(kerns)
 end
 
 end
+
+
+function test_getquad_corrections_pattern()
+% Without getquad_sub, kernel3d.getquad_corrections subtracts the smooth
+% rule on the near pattern of getquad, which can be wider than getnear's.
+
+S     = geometries.sphere(1, 2, [0;0;0], 4, 1);
+eps   = 1e-6;
+nover = 7;
+tol   = 1e-11;
+rsc   = getnear(S, S);
+rscw  = getnear(S, S, 4);
+assert(numel(rscw.col_ind) > numel(rsc.col_ind), ...
+    'getquad_corrections: wide pattern is not wider');
+
+K0 = kernel3d.lap3d('s');
+K  = K0;
+K.getquad = @(S, eps, varargin) K0.getquad(S, eps, S, struct('rsc', rscw));
+K.getquad_sub = false;
+
+A    = kernel3d.getquad_corrections(K, S, eps, S, nover);
+ws   = smooth_sparse_quad(K, S, S, rscw.row_ptr, rscw.col_ind, nover);
+Aref = K.getquad(S, eps, S) - conv_rsc_to_spmat(S, rscw.row_ptr, ...
+    rscw.col_ind, ws);
+assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
+    'getquad_corrections: wide near pattern, non-finite entries');
+err  = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
+assert(err < tol, 'getquad_corrections: wide near pattern, error %g', err);
+
+% one target, block components with different numbers of nonzeros
+i1 = S.ixyzs(1):S.ixyzs(2)-1;
+i3 = S.ixyzs(3):S.ixyzs(4)-1;
+B  = sparse(1, 2*S.npts);
+B(2*i1-1) = 1;
+B(2*[i1, i3]) = 1;
+[row_ptr, col_ind] = get_rsc_pattern(S, B, [1, 2]);
+assert(isequal(row_ptr(:).', [1, 3]) && isequal(sort(col_ind(:)).', [1, 3]), ...
+    'get_rsc_pattern: one target');
+
+end
+

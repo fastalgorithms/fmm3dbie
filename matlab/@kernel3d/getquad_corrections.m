@@ -16,9 +16,10 @@ if K.getquad_sub
 end
 
 A = K.getquad(S, eps, targinfo);
-rsc = getnear(S, targinfo);
-wsmth = smooth_sparse_quad(K, targinfo, S, rsc.row_ptr, rsc.col_ind, nover);
-A = A - conv_rsc_to_spmat(S, rsc.row_ptr, rsc.col_ind, wsmth, ...
+% subtract on the near pattern of getquad, which can differ from getnear's
+[row_ptr, col_ind] = get_rsc_pattern(S, A, K.opdims);
+wsmth = smooth_sparse_quad(K, targinfo, S, row_ptr, col_ind, nover);
+A = A - conv_rsc_to_spmat(S, row_ptr, col_ind, wsmth, ...
     kernel3d.rsc_interleave_full(K.opdims(1), K.opdims(2)));
 
 end
