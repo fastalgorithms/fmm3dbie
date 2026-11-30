@@ -120,6 +120,7 @@ switch lower(type)
 
         obj.getquad  = @(S,eps,varargin) rsc_to_sparse( ...
                           stok_combtrac_getquad(S, eps, dpars_c, varargin{:}), S);
+        obj.getquad_sub = true;
         obj.get_overs_orders = @(S,t,eps) kernel3d.kernel3d_getnear_overs(S, t, eps, obj.zk, obj.kernel_order);
         obj.src_fields = {'n'};
         obj.targ_fields = {'n'};
