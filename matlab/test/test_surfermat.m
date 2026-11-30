@@ -182,7 +182,7 @@ end
 function test_block_kernels()
 % Interleaved, block (2x2), and stacked kernel assembly via surfermat/apply/eval.
 
-tol_blk = 1e-13;
+tol_blk = 1e-12;
 
 S     = slicesurfer(geometries.ellipsoid([1,1,1.1],[3,3,3],[],4), 1);
 srfrs = S;

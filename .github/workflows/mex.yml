@@ -57,7 +57,7 @@ jobs:
       - name: Run Matlab test
         uses: matlab-actions/run-command@v2
         with:
-          command: addpath(fullfile(pwd, 'fmm2d', 'matlab')), cd('matlab/test'), runtests;
+          command: addpath(fullfile(pwd, 'fmm2d', 'matlab')), run('matlab/startup.m'), cd('matlab/test'), assertSuccess(runtests);
       - name: Upload mex files
         uses: actions/upload-artifact@v4
         with:
