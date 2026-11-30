@@ -269,9 +269,9 @@ c
          sumrel = sumrel + uintest(i,1)**2
       enddo
 
-      i1 = 0
+c     i1 counts this check together with the Gauss check above
       errl2 = sqrt(sum/sumrel)
-      if (errl2 .lt. 1d-3) i1 = 1
+      if (.not. (errl2 .lt. 1d-3)) i1 = 0
       
       call prin2('rel err in Greens ID --- direct, smooth quad *',
      1     errl2,1)
