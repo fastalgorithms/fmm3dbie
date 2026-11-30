@@ -8,6 +8,7 @@ test_smooth_sparse_quad();
 test_getquad_sub_flags();
 test_getquad_corrections();
 test_getquad_corrections_pattern();
+test_getnearquad_kern();
 test_kernel_order();
 test_radpp_corrections();
 
@@ -252,3 +253,24 @@ assert(isequal(row_ptr(:).', [1, 3]) && isequal(sort(col_ind(:)).', [1, 3]), ...
 
 end
 
+
+function test_getnearquad_kern()
+% getnearquad_kern subtracts the smooth rule from the near quadrature it
+% is given, which must match the Fortran corrections.
+
+S     = geometries.sphere(1, 2, [0;0;0], 4, 1);
+eps   = 1e-6;
+nover = 7;
+tol   = 1e-11;
+K     = kernel3d.lap3d('s');
+gnq   = @(varargin) getfield(lap3d.dirichlet.get_quadrature_correction( ...
+            S, eps, [1; 0], S, struct('format', 'rsc')), 'wnear');
+
+A    = getnearquad_kern(S, K, eps, gnq, [], struct('nover', nover));
+Aref = kernel3d.getquad_corrections(K, S, eps, S, nover);
+assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
+    'getnearquad_kern: non-finite entries');
+err  = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
+assert(err < tol, 'getnearquad_kern: error %g', err);
+
+end

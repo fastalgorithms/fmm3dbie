@@ -107,12 +107,13 @@ function [xmat,nover] = getnearquad_kern(obj, kern, eps, getnearquad, targinfo, 
         end
     end
 
-    xmat = unpack_wnear(obj, rsc, wnear, opdims);
-
     if subtract
-        Asmth_over = smooth_sparse_quad(kernuse, targinfo, obj, rsc.row_ptr, rsc.col_ind, nover);
-        xmat = xmat - Asmth_over;
+        % packed like wnear: rsc_interleave_full is row-major, as unpack_wnear
+        wsmth = smooth_sparse_quad(kernuse, targinfo, obj, rsc.row_ptr, rsc.col_ind, nover);
+        wnear = wnear - wsmth;
     end
+
+    xmat = unpack_wnear(obj, rsc, wnear, opdims);
 
 
 end
