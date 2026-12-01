@@ -269,9 +269,9 @@ c
          sumrel = sumrel + uintest(i,1)**2
       enddo
 
-      i1 = 0
+c     i1 counts this check together with the Gauss check above
       errl2 = sqrt(sum/sumrel)
-      if (errl2 .lt. 1d-3) i1 = 1
+      if (.not. (errl2 .lt. 1d-3)) i1 = 0
       
       call prin2('rel err in Greens ID --- direct, smooth quad *',
      1     errl2,1)
@@ -488,11 +488,15 @@ c
 
       call prin2('rel err in D'' kernel vs FMM3D stresslet *',errl2,1)
 
-      ntests=5
-      nsuccess = i1+i2+i3+i4+i5
+c
+c   near quadrature corrections
+c
+      call test_stok_corr(i6)
+      ntests=13
+      nsuccess = i1+i2+i3+i4+i5+i6
 
       open(unit=33,file='../../print_testres.txt',access='append')
-      write(33,'(a,i1,a,i1,a)') 'Successfully completed ',nsuccess,
+      write(33,'(a,i2,a,i2,a)') 'Successfully completed ',nsuccess,
      1     ' out of ',ntests,' in stok_wrappers testing suite'
       close(33)
       
