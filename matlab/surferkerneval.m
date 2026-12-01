@@ -24,6 +24,7 @@ function pot = surferkerneval(surferobj, kern, dens, targobj, eps, opts)
 %                              the precomputed oversampling info returned
 %                                by surferkernevalmat
 %           opts.usefmm      = (1) use FMM for smooth quadrature
+%           opts.ifoversamp  = (1) if 0, skip oversampling when recomputing orders
 %
 % A single kern uses one FMM for all surfers.
 %
@@ -50,6 +51,8 @@ objover = [];
 if isfield(opts,'objover'), objover = opts.objover; end
 usefmm = 1;
 if isfield(opts,'usefmm'), usefmm = opts.usefmm; end
+ifoversamp = 1;
+if isfield(opts,'ifoversamp'), ifoversamp = opts.ifoversamp; end
 
 if isempty(cors)
     coropts = opts;
@@ -81,6 +84,12 @@ for j = 1:nsurfers
     end
 end
 
+ncols = sum(lsurfer.*opdims_mat(2,:).');
+if isvector(dens) && numel(dens) == ncols
+    dens = dens(:);
+end
+assert(ismatrix(dens) && size(dens,1) == ncols, ...
+    'SURFERKERNEVAL: dens must have %d rows', ncols);
 
 if size(dens,2) > 1
     if size(dens,2) > 10
@@ -129,6 +138,9 @@ elseif ~isempty(objover) && ~iscell(objover)
     for j = 1:nsurfers
         objover{j} = novers_vec;
     end
+elseif iscell(objover) && isscalar(objover)
+    % One order cell: broadcast to all surfers
+    objover = repmat(objover, nsurfers, 1);
 end
 
 if ~objover_mode
@@ -142,7 +154,7 @@ if ~objover_mode
         end
         opdims_mat(:,j) = ktmp.opdims;
         if isempty(objover)
-            if ismethod(surfers{j},'oversample')
+            if ismethod(surfers{j},'oversample') && ifoversamp
                 novers_tmp{j} = ktmp.get_overs_orders(surfers{j},targinfo,eps);
             else
                 novers_tmp{j} = NaN;
@@ -167,7 +179,6 @@ for j = 1:nsurfers
 end
 
 nrows = ntarg * opdim1;
-ncols = icollocs(end)-1;
 
 pot = zeros(nrows, 1);
 

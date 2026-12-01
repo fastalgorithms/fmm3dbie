@@ -21,6 +21,10 @@ end
 
 if (isnumeric(g) && isscalar(g))
 
+    if any(strcmp(f.name, {'laplace', 'helmholtz'})) && isfield(f.params, 'coefs')
+        f.params.coefs = f.params.coefs / g;
+    end
+
     if (isa(f.eval, 'function_handle'))
         f.eval = @(varargin) f.eval(varargin{:}) / g;
     end

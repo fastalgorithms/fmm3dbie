@@ -22,6 +22,9 @@ function mat = kernbyindexeval(i, j, surfers, kern, targobj, Qsparse, opts)
 %   Qsparse - (optional) sparse correction matrix
 %   opts    - options struct
 %     opts.replace_quadcorr - (default true) as in byindex.kernbyindex
+%     opts.l2scale - (false) scale source columns by 1/sqrt(wts), and
+%                    target rows by sqrt(targobj.wts) when provided.
+%                    Qsparse must already have this scaling.
 %
 % Output:
 %   mat - length(i) x length(j) submatrix
@@ -41,6 +44,8 @@ replace_quadcorr = true;
 if isstruct(opts) && isfield(opts, 'replace_quadcorr')
     replace_quadcorr = opts.replace_quadcorr;
 end
+l2scale = false;
+if isfield(opts, 'l2scale'), l2scale = opts.l2scale; end
 
 if isnumeric(targobj), targobj = struct('r', targobj); end
 ntargs   = numel(targobj);
@@ -80,6 +85,14 @@ for itrg = 1:ntargs
     fields = unique([{}, kern(min(itrg, end), :).targ_fields]);
     fields = fields(cellfun(@(f) isfield(tobj, f) || isprop(tobj, f), fields));
     targinfo = ptinfo(tobj, iuni, fields);
+    if l2scale
+        wtarg = ones(numel(iuni),1);
+        if isfield(tobj, 'wts') || isprop(tobj, 'wts')
+            w = tobj.wts(:);
+            wtarg = sqrt(w(iuni));
+        end
+        wtarg = repelem(wtarg, opdims_mat(1, itrg, 1));
+    end
 
     for isrc = 1:nsurfers
         srfj = surfers(isrc);
@@ -93,7 +106,9 @@ for itrg = 1:ntargs
 
         srcp   = ptinfo(srfj, juni, ktmp.src_fields);
         wts    = repmat(srfj.wts(juni).', opdims_src, 1);
+        if l2scale, wts = sqrt(wts); end
         matuni = ktmp.eval_mask(srcp, targinfo) .* wts(:).';
+        if l2scale, matuni = wtarg.*matuni; end
 
         mat(flag_i, flag_j) = matuni(iiuni2, ijuni2);
     end

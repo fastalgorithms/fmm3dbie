@@ -25,6 +25,7 @@ failures = test_stok_projection(failures, S, ns, wts, src_s, targ, eps);
 failures = test_chained_multiply(failures, S, ns, wts, src_s, targ, eps);
 failures = test_nrccie_projection(failures, S, ns, wts, src_s, targ, eps, zk);
 failures = test_ndot_multiply(failures, S, ns, wts, src_s, targ, eps);
+failures = test_tensor_fields(failures, src_s, targ);
 
 nfail = numel(failures);
 if nfail > 0
@@ -147,6 +148,24 @@ pot_fmm_wt = K_ndot.fmm(eps, src_s, targ, wts3(:) .* sigma_3);
 pot_ref_wt  = K_ndot.eval(src_s, targ) * (wts3(:) .* sigma_3);
 failures = report(failures, 'n-dot fmm vs smooth quad', norm(pot_fmm_wt(:)-pot_ref_wt(:))/norm(pot_ref_wt(:)), 1e-4);
 
+end
+
+
+function failures = test_tensor_fields(failures, src, targ)
+% Per-patch point arrays give the same tangent projection as flat arrays.
+
+src_tensor = src;
+targ_tensor = targ;
+for field = {'r','n','du','dv'}
+    src_tensor.(field{1}) = reshape(src.(field{1}),3,1,[]);
+    targ_tensor.(field{1}) = reshape(targ.(field{1}),3,1,[]);
+end
+kern = kernel3d.tangent_kern(kernel3d('stok','s'),[1;2;3],[1;2;3]);
+ref = kern.eval(src,targ);
+mat = kern.eval(src_tensor,targ_tensor);
+assert(isequal(size(mat),size(ref)), 'tensor tangent kernel size');
+failures = report(failures, 'tensor tangent fields', ...
+    norm(mat-ref,'fro')/norm(ref,'fro'),1e-13);
 end
 
 

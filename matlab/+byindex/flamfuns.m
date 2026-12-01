@@ -41,7 +41,9 @@ function funs = flamfuns(surfers, kern, eps, targs, opts)
 %     opts.type       - 'ifmm' (default) or 'rskelf'
 %     opts.symm       - FLAM symmetry flag, 'n' (default), 's' or 'h'
 %     opts.ifoversamp - oversample the sources for ifmm (default true)
-%     opts.quadopts   - options for surfermat or surferkernevalmat
+%     opts.quadopts   - options for surfermat or surferkernevalmat.
+%                       With l2scale=true, columns are scaled by 1/sqrt(source wts),
+%                       rows by sqrt(target wts) if available.
 %     opts.proxyopts  - options for byindex.proxy_points. opts.proxyopts.rmax
 %                       defaults to the diagonal of FLAM's root box
 %     opts.kern_out   - (kern) kernels to the proxy targets
@@ -78,6 +80,9 @@ ifoversamp = true;
 if isfield(opts, 'ifoversamp'), ifoversamp = opts.ifoversamp; end
 quadopts = [];
 if isfield(opts, 'quadopts'), quadopts = opts.quadopts; end
+l2scale = false;
+if isfield(quadopts, 'l2scale'), l2scale = quadopts.l2scale; end
+entryopts = struct('l2scale',l2scale);
 proxyopts = [];
 if isfield(opts, 'proxyopts'), proxyopts = opts.proxyopts; end
 occ = 2048;
@@ -101,9 +106,10 @@ funs = [];
 if strcmp(type, 'rskelf')
     % Square matrix with the corrections in Afun
     quadopts.nonsmoothonly = true;
+    quadopts.corrections = false;
     quadopts.ifoversamp = 0;
     Q = surfermat(surfers, kern, eps, quadopts);
-    funs.Afun    = @(i,j) byindex.kernbyindex(i, j, surfers, kern, Q);
+    funs.Afun    = @(i,j) byindex.kernbyindex(i, j, surfers, kern, Q, entryopts);
     funs.Q       = Q;
     funs.xinterp = speye(size(Q, 2));
     srcs  = surfers;
@@ -113,9 +119,11 @@ else
     % Smooth rule on the oversampled sources, corrections outside
     quadopts.corrections = true;
     quadopts.ifoversamp  = ifoversamp;
+    quadopts.ifreturnovers = true;
     if isempty(targs)
         % Oversample each source surfer once for all targets
         quadopts.unif_nover = true;
+        if isfield(quadopts, 'unif_novers'), quadopts.unif_novers = true; end
         [funs.Q, objover] = surfermat(surfers, kern, eps, quadopts);
         srcs = [objover{1}{1,:}];
         funs.xinterp = blkdiag(objover{2}{1,:});
@@ -126,7 +134,7 @@ else
         funs.xinterp = blkdiag(objover{2}{:});
         trgs = targs;
     end
-    funs.Afun = @(i,j) byindex.kernbyindexeval(i, j, srcs, kern, trgs);
+    funs.Afun = @(i,j) byindex.kernbyindexeval(i, j, srcs, kern, trgs, [], entryopts);
     rows = trgs;
 end
 
@@ -145,6 +153,33 @@ for k = 1:nrow
 end
 for k = 1:ncol
     cx{k} = repelem(srcs(k).r(:,:), 1, opdims(2, 1, k));
+end
+if l2scale && strcmp(type, 'ifmm')
+    % Interpolate the physical density between the two weighted grids.
+    worig = cell(1,ncol);
+    wover = cell(1,ncol);
+    for k = 1:ncol
+        nd = opdims(2,1,k);
+        worig{k} = repelem(sqrt(surfers(k).wts(:)),nd);
+        wover{k} = repelem(sqrt(srcs(k).wts(:)),nd);
+    end
+    worig = vertcat(worig{:});
+    wover = vertcat(wover{:});
+    Dorig_inv = spdiags(1./worig,0,numel(worig),numel(worig));
+    funs.xinterp = spdiags(wover,0,numel(wover),numel(wover))*funs.xinterp*Dorig_inv;
+    if ~isempty(targs)
+        % surferkernevalmat returns physical, unscaled corrections.
+        wrow = cell(1,nrow);
+        for k = 1:nrow
+            w = ones(size(rows(k).r(:,:),2),1);
+            if isfield(rows(k), 'wts') || isprop(rows(k), 'wts')
+                w = sqrt(rows(k).wts(:));
+            end
+            wrow{k} = repelem(w,opdims(1,k,1));
+        end
+        wrow = vertcat(wrow{:});
+        funs.Q = spdiags(wrow,0,numel(wrow),numel(wrow))*funs.Q*Dorig_inv;
+    end
 end
 % 2D if every point lies in the plane z = 0, or has no z
 pts = [rx, cx];
@@ -229,6 +264,7 @@ for k = proxylvl:nlvl
 end
 % byindex.proxyfun rebuilds them per level with the same options
 proxy.ifaddtrans = proxyopts.ifaddtrans;
+proxy.l2scale   = l2scale;
 proxy.kern_out   = kern_out;
 if isfield(opts, 'kern_in'), proxy.kern_in = kern_in; end
 proxy.eps        = eps;

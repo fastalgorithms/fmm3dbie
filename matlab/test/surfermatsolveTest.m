@@ -163,6 +163,7 @@ end
 
 
 test_dense_corrections();
+test_solver_options();
 
 
 function test_dense_corrections()
@@ -180,6 +181,81 @@ for kern = {kernel3d.eye, kernel3d('l','s')+kernel3d.eye(2)}
     assert(isequal(size(sol),size(ref)), 'dense supplied corrections: output shape');
     err = norm(sol-ref,'fro')/max(1,norm(ref,'fro'));
     assert(isfinite(err) && err < 1e-12, 'dense supplied corrections: %.2e', err);
+end
+end
+
+
+function test_solver_options()
+% Oversampling forms accepted by apply also match in the dense solver.
+
+S = slicesurfer(geometries.ellipsoid([1,1.2,1.5],[1,1,1],[],4),1);
+srfrs = [S,S+[3;0;0]];
+eps = 1e-6;
+K = kernel3d.ones + kernel3d.eye(2);
+[cors,objover] = surfermat(srfrs,K,eps,struct('corrections',true));
+rhs = randn(2*S.npts,2);
+opts = struct('solver','dense','checkcors',false);
+ref = surfermatsolve(srfrs,K,rhs,eps,[],[],opts);
+orders = {S.norders,S.norders};
+so = [objover{1}{1,:}];
+xi = objover{2}(1,:);
+forms = {objover, orders, orders.', {S.norders}, S.norders, ...
+    {so,xi}, {objover{1}(1,:),xi}};
+for form = forms
+    sol = surfermatsolve(srfrs,K,rhs,eps,form{1},cors,opts);
+    err = norm(sol-ref,'fro')/max(1,norm(ref,'fro'));
+    assert(err < 1e-12, 'dense oversampling form: %.2e', err);
+end
+caught = false;
+try
+    surfermatsolve(srfrs,K,rhs,eps,{S.norders+1},cors,opts);
+catch ME
+    caught = contains(ME.message,'objover orders do not match');
+end
+assert(caught, 'mismatched oversampling orders were not rejected');
+
+% The correction diagnostic tests physical smoothness for an L2-scaled solve.
+opts = struct('l2scale',true,'ifoversamp',false,'corrections',true);
+[cors,objover] = surfermat(S,K,eps,opts);
+A = surfermat(S,K,eps,struct('l2scale',true,'ifoversamp',false));
+rhs = randn(S.npts,2);
+ref = A\rhs;
+wstate = warning('error','surfermatsolve:cors');
+cleanup = onCleanup(@() warning(wstate));
+for solver = {'dense','gmres'}
+    opts = struct('solver',solver{1},'l2scale',true,'ifoversamp',false, ...
+        'epsgmres',1e-10,'maxit',S.npts);
+    if strcmp(solver{1},'gmres')
+        opts.precond = 'blocklu';
+        opts.maxit = 1;
+    end
+    [sol,flag] = surfermatsolve(S,K,rhs,eps,objover,cors,opts);
+    assert(all(flag == 0), 'L2-scaled solve did not converge');
+    err = norm(sol-ref,'fro')/max(1,norm(ref,'fro'));
+    assert(err < 1e-9, 'L2-scaled supplied corrections: %.2e', err);
+end
+clear cleanup
+
+% FLAM solvers and their preconditioners use the same L2 coordinates.
+if exist('rskelf','file') == 2 && exist('ifmm','file') == 2
+    opts = struct('solver','rskelf','l2scale',true);
+    [sol,flag] = surfermatsolve(S,K,rhs,eps,[],[],opts);
+    assert(all(flag == 0) && norm(sol-ref,'fro') < 1e-9*max(1,norm(ref,'fro')), ...
+        'L2-scaled rskelf solve');
+
+    opts = struct('solver','ifmm','precond','blockrskelf','maxit',1, ...
+        'epsgmres',1e-10,'flamfuns',struct('quadopts',struct('l2scale',true)));
+    [sol,flag] = surfermatsolve(S,K,rhs,eps,[],[],opts);
+    assert(all(flag == 0) && norm(sol-ref,'fro') < 1e-9*max(1,norm(ref,'fro')), ...
+        'L2-scaled ifmm solve with nested options');
+
+    opts.l2scale = false;
+    opts.precond = 'rskelf';
+    A = surfermat(S,K,eps,struct('ifoversamp',false));
+    ref = A\rhs;
+    [sol,flag] = surfermatsolve(S,K,rhs,eps,[],[],opts);
+    assert(all(flag == 0) && norm(sol-ref,'fro') < 1e-9*max(1,norm(ref,'fro')), ...
+        'top-level L2 option did not override nested options');
 end
 end
 

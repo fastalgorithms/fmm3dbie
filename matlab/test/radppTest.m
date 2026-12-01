@@ -1316,6 +1316,48 @@ for i = 1:size(tab, 1)
         1e-3*norm(A*sig, 'fro'), 'built-in grad fmm %d', i);
 end
 
+% Native derivatives retain real/complex factors and repeated arithmetic,
+% without changing a single/double layer into a combined layer.
+native = {kernel3d.lap3d('s'), kernel3d.lap3d('d'), ...
+    kernel3d.lap3d('c',[0.7;2]), kernel3d.helm3d('s',zk), ...
+    kernel3d.helm3d('d',zk), kernel3d.helm3d('c',zk,cf), ...
+    kernel3d.helm3d('trans_rep',zk,cf)};
+for i = 1:numel(native)
+    K = native{i};
+    scaled = {2*K,2; K*(0.7+0.2i),0.7+0.2i; ...
+        -((3*K)/(1+2i))*2,-6/(1+2i)};
+    for op = {@grad,@normaltrace}
+        D = op{1}(K);
+        A = D.eval(src,targ);
+        sig = complex(randn(size(A,2),2),randn(size(A,2),2));
+        for j = 1:size(scaled,1)
+            L = scaled{j,1};  a = scaled{j,2};
+            assert(strcmp(L.name,K.name) && strcmp(L.type,K.type), ...
+                'scaled native kernel changed type (%d,%d)', i,j);
+            Ds = op{1}(L);
+            ref = a*A;
+            err = norm(Ds.eval(src,targ)-ref,'fro')/norm(ref,'fro');
+            assert(err < 1e-12, 'scaled native %s eval (%d,%d): %.2e', ...
+                func2str(op{1}),i,j,err);
+            err = norm(Ds.fmm(1e-5,src,targ,sig)-ref*sig,'fro')/norm(ref*sig,'fro');
+            assert(err < 1e-3, 'scaled native %s fmm (%d,%d): %.2e', ...
+                func2str(op{1}),i,j,err);
+        end
+    end
+end
+
+% A complex-scaled Laplace combined layer also retains derivative quadrature.
+S = slicesurfer(geometries.sphere(1,1,[],3,1),1);
+K = kernel3d.lap3d('c',[0.7;2]);
+a = -0.4+0.7i;
+for op = {@grad,@normaltrace}
+    D = op{1}(K);
+    Ds = op{1}(a*K);
+    ref = a*D.getquad(S,1e-8);
+    err = norm(Ds.getquad(S,1e-8)-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-6, 'scaled native %s quadrature: %.2e', func2str(op{1}),err);
+end
+
 % sums of radpp and radgreen kernels keep the fmm of their greens
 g2 = @(s,t) helm3d.green(2.1, s, t);
 fmm2 = @(eps,s,pg,t,pgt) hfmm3d(eps, 2.1, s, pg, t, pgt);

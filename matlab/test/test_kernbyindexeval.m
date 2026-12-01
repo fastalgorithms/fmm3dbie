@@ -12,6 +12,7 @@ test_extra_targ_field();
 test_two_surfer_oversampled_decomposition();
 test_target_groups();
 test_chunker_targets();
+test_flamfuns_options();
 test_flam_ifmm_oversampled();
 
 
@@ -57,6 +58,12 @@ j = randi(S1.npts + 3*S2.npts, 40, 1);
 err = norm(byindex.kernbyindexeval(i, j, [S1, S2], kern, targs) - Aref(i,j), 'fro') ...
     / norm(Aref(i,j), 'fro');
 assert(err < tol, 'mixed opdims: %.2e', err);
+
+scale = sqrt([w1,w2]);
+ref = Aref(i,j)./reshape(scale(j),1,[]);
+A = byindex.kernbyindexeval(i,j,[S1,S2],kern,targs,[],struct('l2scale',true));
+err = norm(A-ref,'fro')/norm(ref,'fro');
+assert(err < tol, 'L2-scaled mixed opdims: %.2e', err);
 
 end
 
@@ -169,6 +176,37 @@ for k = 1:numel(kerns)
     assert(err < 1e-14, 'chunker targets, %s: %.2e', kerns{k}.type, err);
 end
 
+end
+
+
+function test_flamfuns_options()
+% Off-surface ifmm needs precomputed oversampling, even if quadopts asks
+% for order vectors. Building its entry functions does not require FLAM.
+
+eps = 1e-6;
+S = slicesurfer(geometries.sphere(1,1,[],3,1),1);
+K = kernel3d('h','s',1.1);
+targs = S.r(:,1:3)+[0.2;0;0];
+opts = struct('quadopts',struct('ifreturnovers',false), ...
+    'proxyopts',struct('nsrc',24));
+funs = byindex.flamfuns(S,K,eps,targs,opts);
+A = funs.Afun(1:size(funs.rx,2),1:size(funs.cx,2))*funs.xinterp + funs.Q;
+ref = surferkernevalmat(S,K,targs,eps);
+err = norm(A-ref,'fro')/norm(ref,'fro');
+assert(err < 1e-10, 'off-surface ifmm oversampling output mode: %.2e', err);
+
+% Evaluation scales source densities; explicit target weights also scale rows.
+opts.quadopts.l2scale = true;
+source_scale = sqrt(S.wts(:)).';
+for target = {targs,struct('r',targs,'wts',[0.2;0.5;1.3])}
+    t = target{1};
+    funs = byindex.flamfuns(S,K,eps,t,opts);
+    A = funs.Afun(1:size(funs.rx,2),1:size(funs.cx,2))*funs.xinterp + funs.Q;
+    expected = ref./source_scale;
+    if isstruct(t), expected = sqrt(t.wts(:)).*expected; end
+    err = norm(A-expected,'fro')/norm(expected,'fro');
+    assert(err < 1e-10, 'L2-scaled off-surface ifmm: %.2e', err);
+end
 end
 
 

@@ -30,6 +30,8 @@ function mat = kernbyindex(i, j, surfers, kern, Qsparse, opts)
 %                   ifoversamp=0 output from surfermat.
 %   opts      - options struct
 %     opts.replace_quadcorr - logical (default true), see Qsparse above
+%     opts.l2scale - (false) scale rows by sqrt(wts), cols by 1/sqrt(wts).
+%                    Qsparse must already have this scaling.
 %
 % Output:
 %   mat - length(i) x length(j) matrix of smooth-rule entries (with singular
@@ -51,6 +53,8 @@ replace_quadcorr = true;
 if isstruct(opts) && isfield(opts, 'replace_quadcorr')
     replace_quadcorr = opts.replace_quadcorr;
 end
+l2scale = false;
+if isfield(opts, 'l2scale'), l2scale = opts.l2scale; end
 
 nsurfers = length(surfers);
 
@@ -84,6 +88,10 @@ for itrg = 1:nsurfers
     [iuni, iiuni2] = decode(i(flag_i) - irowlocs(itrg), opdims_mat(1, itrg, 1));
 
     targinfo = ptinfo(srfi, iuni, unique([{}, kern(min(itrg, end), :).targ_fields]));
+    if l2scale
+        wtarg = srfi.wts(:);
+        wtarg = repelem(sqrt(wtarg(iuni)), opdims_mat(1, itrg, 1));
+    end
 
     for isrc = 1:nsurfers
         srfj = surfers(isrc);
@@ -97,7 +105,9 @@ for itrg = 1:nsurfers
 
         srcp = ptinfo(srfj, juni, ktmp.src_fields);
         wts = repmat(srfj.wts(juni).', opdims_src, 1);
+        if l2scale, wts = sqrt(wts); end
         matuni = ktmp.eval_mask(srcp, targinfo) .* wts(:).';
+        if l2scale, matuni = wtarg.*matuni; end
 
         mat(flag_i, flag_j) = matuni(iiuni2, ijuni2);
     end

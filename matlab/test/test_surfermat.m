@@ -10,6 +10,51 @@ test_batched_kerneval();
 test_apply_options();
 test_constant_fmm();
 test_eval_nooversamp();
+test_target_patch_ids();
+
+
+function test_target_patch_ids()
+% Surface target metadata refers to each source, including merged targets.
+
+S1 = slicesurfer(geometries.sphere(1,1,[],5,1),1);
+shift = mean(S1.n,2);
+S2 = S1 + 0.15*shift/norm(shift);
+kern = kernel3d('l','s');
+eps = 1e-8;
+opts = struct('ifoversamp',false);
+t = struct('r',S1.r,'n',S1.n,'du',S1.du,'dv',S1.dv);
+self = surferkernevalmat(S1,kern,S1,eps,opts);
+cross = surferkernevalmat(S2,kern,t,eps,opts);
+ref = [self,cross];
+A = surferkernevalmat([S1,S2],kern,S1,eps,opts);
+check_close(A,ref,1e-9,'source-local target patch IDs');
+check_close(surferkernevalmat(S2,kern,S1,eps,opts),cross,1e-9,'foreign surfer target');
+
+srfrs = [S1,S2];
+targets = merge(srfrs);
+A = surferkernevalmat(srfrs,kern,targets,eps,opts);
+ref = surfermat(srfrs,kern,eps,opts);
+check_close(A,ref,1e-8,'merged surface target IDs');
+
+targets = oversample(S1,6);
+S = S1-targets.r(:,1);
+targets = targets-targets.r(:,1);
+t = struct('r',targets.r,'n',targets.n,'du',targets.du,'dv',targets.dv, ...
+    'patch_id',targets.patch_id,'uvs_targ',targets.uvs_targ);
+A = surferkernevalmat(S,kern,targets,eps,opts);
+ref = surferkernevalmat(S,kern,t,eps,opts);
+check_close(A,ref,1e-8,'oversampled surface target IDs');
+
+dens = randn(S1.npts+S2.npts,2);
+opts.corrections = true;
+[cors,objover] = surferkernevalmat(srfrs,kern,S1,eps,opts);
+A = surferkernevalmat(srfrs,kern,S1,eps,struct('ifoversamp',false));
+for usefmm = [false,true]
+    o = struct('corrections',cors,'objover',{objover},'usefmm',usefmm);
+    pot = surferkerneval(srfrs,kern,dens,S1,eps,o);
+    check_close(pot,A*dens,1e-6,'source-local corrected evaluation');
+end
+end
 
 
 function test_apply_options()
@@ -150,6 +195,25 @@ A = surferkernevalmat(S,kern,targs,eps,struct('ifoversamp',false));
     struct('ifoversamp',false,'ifreturnovers',false,'corrections',true));
 opts = struct('corrections',cors,'objover',{orders},'usefmm',false);
 check_close(surferkerneval(S,kern,dens,targs,eps,opts),A*dens,1e-12,'numeric evaluation');
+
+% Supplied corrections work with shared, explicit, or recomputed orders.
+srfrs = [S,S+[3;0;0]];
+opts = struct('ifoversamp',false,'corrections',true,'ifreturnovers',false);
+[cors,orders] = surferkernevalmat(srfrs,kern,S,eps,opts);
+A = surferkernevalmat(srfrs,kern,S,eps,struct('ifoversamp',false));
+dens = randn(2*S.npts,2);
+for usefmm = [false,true]
+    opts = struct('corrections',cors,'usefmm',usefmm);
+    for ov = {orders,{NaN},NaN,[]}
+        opts.objover = ov{1};
+        opts.ifoversamp = ~isempty(ov{1});
+        pot = surferkerneval(srfrs,kern,dens,S,eps,opts);
+        check_close(pot,A*dens,1e-6,'evaluation order options');
+    end
+    opts.objover = orders;
+    pot = surferkerneval(srfrs,kern,dens(:,1).',S,eps,opts);
+    check_close(pot,A*dens(:,1),1e-6,'row density evaluation');
+end
 end
 
 

@@ -25,8 +25,10 @@ function [sol, flag, relres, iter, resvec, times] = surfermatsolve(surferobj, ke
 %                     'ifmm'   - gmres with FLAM's ifmm to eps, with
 %                                oversampling
 %                   The FLAM solvers need FLAM on the path, and do not
-%                   take objover, cors or opts.l2scale. Quadrature options
+%                   take objover or cors. Quadrature options
 %                   go in opts.flamfuns.quadopts.
+%       opts.l2scale = (false) use L2 scaling for the operator and preconditioner.
+%                     Overrides opts.flamfuns.quadopts.l2scale if both are set.
 %       opts.epsgmres = (eps) gmres relative residual tolerance
 %       opts.maxit  = (min(nrows,200)) maximum gmres iterations
 %       opts.precond = ('none') preconditioner for 'gmres' and 'ifmm',
@@ -75,6 +77,12 @@ if ~any(strcmp(solver,{'gmres','dense','rskelf','ifmm'}))
     error('surfermatsolve: unsupported solver ''%s''', solver);
 end
 precond = get_opt(opts, 'precond', 'none');
+fopts = get_opt(opts, 'flamfuns', []);
+quadopts = get_opt(fopts, 'quadopts', []);
+opts.l2scale = get_opt(opts, 'l2scale', get_opt(quadopts, 'l2scale', false));
+quadopts.l2scale = opts.l2scale;
+fopts.quadopts = quadopts;
+opts.flamfuns = fopts;
 if isa(precond, 'function_handle')
     precname = 'function handle';
 else
@@ -106,9 +114,6 @@ if any(strcmp(solver,{'rskelf','ifmm'}))
     if ~isempty(objover) || ~isempty(cors)
         error('surfermatsolve: solver ''%s'' does not use objover or cors', solver);
     end
-    if get_opt(opts, 'l2scale', false)
-        error('surfermatsolve: solver ''%s'' does not support opts.l2scale', solver);
-    end
 end
 
 checkcors = ~isempty(cors) && get_opt(opts, 'checkcors', true);
@@ -135,7 +140,7 @@ case 'gmres'
         [cors,objover] = surfermat(surferobj,kern,eps,coropts);
     end
     sysapply = @(x) surfermatapply(surferobj, kern, x, eps, objover, cors, opts);
-    if checkcors, check_cors(surfers, kern, sysapply); end
+    if checkcors, check_cors(surfers, kern, sysapply, get_opt(opts, 'l2scale', false)); end
     M = make_precond(precond, surfers, kern, eps, opts);
 
     nrows = size(cors,1);
@@ -169,7 +174,7 @@ case 'dense'
             error('surfermatsolve: objover orders do not match surfermat');
         end
         A = A + cors;
-        if checkcors, check_cors(surfers, kern, @(x) A*x); end
+        if checkcors, check_cors(surfers, kern, @(x) A*x, get_opt(opts, 'l2scale', false)); end
     end
     dA = decomposition(A);
     times(1) = toc(tprecomp);
@@ -271,7 +276,8 @@ case {'blocklu', 'blockrskelf'}
         inds{i} = iloc + (1:n);
         iloc = iloc + n;
         if strcmp(precond, 'blocklu')
-            dA = decomposition(surfermat(surfers{i}, kii, eps, struct('ifoversamp', 0)));
+            dA = decomposition(surfermat(surfers{i}, kii, eps, ...
+                struct('ifoversamp', 0, 'l2scale', opts.l2scale)));
             solves{i} = @(x) dA \ x;
         else
             F = flam_rskelf(surfers(i), kii, eps, ptol, opts);
@@ -299,23 +305,36 @@ end
 function ok = overs_match(objover, novers, surfers)
 % Compare oversampling orders in objover to novers from surfermat.
 ns = numel(surfers);
+precomputed = iscell(objover) && numel(objover) == 2 && ...
+    (iscell(objover{1}) || isa(objover{1}, 'surfer'));
+if precomputed
+    so = objover{1};
+    if ~iscell(so)
+        so = repmat(num2cell(so(:).',1), ns, 1);
+    elseif isvector(so) && numel(so) == ns
+        so = repmat(reshape(so,1,ns), ns, 1);
+    end
+elseif iscell(objover)
+    if isscalar(objover)
+        objover = repmat(objover, ns, ns);
+    elseif isvector(objover) && numel(objover) == ns
+        objover = repmat(reshape(objover,1,ns), ns, 1);
+    end
+else
+    objover = repmat({objover(:)}, ns, ns);
+end
 ok = true;
 for i = 1:ns
     for j = 1:ns
-        if iscell(objover) && numel(objover) == 2 && iscell(objover{1})
-            so = objover{1};
-            if ~iscell(so), so = num2cell(so); end
-            if numel(so) == ns, so = so{j}; else, so = so{i,j}; end
+        if precomputed
             if all(isnan(novers{i,j}))
                 nij = surfers{j}.norders;
             else
                 nij = novers{i,j};
             end
-            ok = isequal(so.norders(:), nij(:));
-        elseif iscell(objover)
-            ok = isequaln(objover{i,j}(:), novers{i,j}(:));
+            ok = isequal(so{i,j}.norders(:), nij(:));
         else
-            ok = isequaln(objover(:), novers{i,j}(:));
+            ok = isequaln(objover{i,j}(:), novers{i,j}(:));
         end
         if ~ok, return; end
     end
@@ -323,7 +342,7 @@ end
 end
 
 
-function check_cors(surfers, kern, sysapply)
+function check_cors(surfers, kern, sysapply, l2scale)
 % Apply the operator to a smooth density and warn if the result is not
 % smooth, which indicates cors is not a correction to the smooth rule.
 
@@ -339,6 +358,7 @@ dens = [];
 for j = 1:ns
     r = surfers{j}.r;
     f = cos(0.25*(r(1,:) + 2*r(2,:) - r(3,:)));
+    if l2scale, f = f.*sqrt(surfers{j}.wts(:).'); end
     dens = [dens; reshape(repmat(f, opdims(2,1,j), 1), [], 1)];
 end
 
@@ -355,6 +375,7 @@ for i = 1:ns
     npts = surfers{i}.npts;
     poti = reshape(pot(iloc+(1:nd*npts)), nd, npts);
     iloc = iloc + nd*npts;
+    if l2scale, poti = poti./sqrt(surfers{i}.wts(:).'); end
     scale = max(abs(poti(:)));
     if scale == 0, continue; end
     err = max(surf_fun_error(surfers{i}, poti), [], 'all') / scale;

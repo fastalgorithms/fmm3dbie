@@ -145,6 +145,31 @@ for j = 1:nsurfers
         ktmp = kern(j);
     end
 
+    targinfoj = targinfo;
+    onsurfj = onsurf;
+    if onsurf && (isa(targinfo,'surfer') || nsurfers > 1) && ...
+            ~isequal(targinfo,surferj)
+        if isa(targinfo,'surfer')
+            targinfoj = struct('r',targinfo.r,'n',targinfo.n, ...
+                'du',targinfo.du,'dv',targinfo.dv);
+            for field = ktmp.targ_fields(:).'
+                targinfoj.(field{1}) = targinfo.(field{1});
+            end
+        end
+        % Patch IDs and coordinates must refer to the current source.
+        [xyz,pid,uv,dists,flags] = get_closest_pts(surferj, ...
+            struct('r',targinfoj.r(:,:)), ...
+            struct('tol',1e-13));
+        rscale = max(abs([xyz;targinfoj.r(:,:)]),[],1).';
+        valid = flags(:) == 0 & pid(:) > 0;
+        rscale(valid) = max(rscale(valid),surferj.rads(pid(valid)));
+        on = valid & dists(:) <= 2^-44*rscale;
+        targinfoj.patch_id = -ones(ntarg,1);
+        targinfoj.patch_id(on) = pid(on);
+        targinfoj.uvs_targ = uv;
+        onsurfj = any(on);
+    end
+
     noversj = novers{j};
     if ismethod(surferj,'oversample') && ~any(isnan(noversj))
         [surferjover, xraw] = surferj.oversample(noversj);
@@ -161,18 +186,18 @@ for j = 1:nsurfers
     wtsover = wtsover(:).';
 
     if (~nonsmoothonly)
-        if onsurf
-            sysmat_tmp = (ktmp.eval_mask(surferjover,targinfo).*wtsover)*xinterp;
+        if onsurfj
+            sysmat_tmp = (ktmp.eval_mask(surferjover,targinfoj).*wtsover)*xinterp;
         else
-            sysmat_tmp = (ktmp.eval(surferjover,targinfo).*wtsover)*xinterp;
+            sysmat_tmp = (ktmp.eval(surferjover,targinfoj).*wtsover)*xinterp;
         end
     end
 
     if adaptive_correction && ~isempty(ktmp.getquad)
-        sysmat_quad = ktmp.getquad(surferj,eps,targinfo);
+        sysmat_quad = ktmp.getquad(surferj,eps,targinfoj);
         if corrections
             [rp, ci] = get_rsc_pattern(surferj, sysmat_quad, opdims);
-            sysmat_smth = smooth_sparse_quad(ktmp, targinfo, surferj, rp, ci, {surferjover, xinterp});
+            sysmat_smth = smooth_sparse_quad(ktmp, targinfoj, surferj, rp, ci, {surferjover, xinterp});
             sysmat_quad = sysmat_quad-sysmat_smth;
         end
 

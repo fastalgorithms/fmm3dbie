@@ -15,6 +15,7 @@ test_components();
 test_offsurface_groups();
 test_nan();
 test_occ_split_planes();
+test_quadopts();
 test_flam_rskelf();
 test_2d();
 
@@ -64,6 +65,15 @@ catch ME
     caught = contains(ME.message, 'kappa');
 end
 assert(caught, 'unsupported proxy fields must be rejected');
+
+% A per-level rebuild keeps the density scaling flag.
+p.l2scale = true;
+pfun = byindex.proxyfun(S,K,[],p,2);
+Clvl = pfun('c',x,x,1:3,[],sc*l,ctr);
+p2 = byindex.proxy_points(K,sc*l,eps,p.opts);
+p2.l2scale = true;
+Cref = byindex.proxyfun(S,K,[],p2,'c',x,x,1:3,[],sc*l,ctr);
+assert(norm(Clvl-Cref,'fro') < 1e-12*norm(Cref,'fro'), 'rebuilt proxy lost L2 scaling');
 
 end
 
@@ -216,12 +226,35 @@ B = kron(K.eval(p, targ), eye(2)).*repelem(p.w.', 2);
 ref = [B, 2*B, 3*B];
 assert(norm(R - ref(ii,:), 'fro') < 1e-12, 'incoming components/blocks failed');
 
+p.l2scale = true;
+C = byindex.proxyfun(srfs, main, targ, p, 'c', rx, cx, jj, [], 1, zeros(3, 1));
+B = kron(K.eval(allsrc, p), eye(3)).*repelem(sqrt([S.wts; T.wts].'), 3);
+B = repelem(sqrt(p.w),3).*B;
+ref = [B; 2*B];
+assert(norm(C - ref(:,jj), 'fro') < 1e-12, 'scaled outgoing components/blocks failed');
+
+R = byindex.proxyfun(srfs, main, targ, p, 'r', rx, cx, ii, [], 1, zeros(3, 1));
+B = kron(K.eval(p, targ), eye(2)).*repelem(sqrt(p.w.'), 2);
+ref = [B, 2*B, 3*B];
+assert(norm(R - ref(ii,:), 'fro') < 1e-12, 'scaled incoming unit target weights failed');
+targ.wts = [0.2;0.5;1.3];
+R = byindex.proxyfun(srfs, main, targ, p, 'r', rx, cx, ii, [], 1, zeros(3, 1));
+ref = repelem(sqrt(targ.wts),2).*ref;
+assert(norm(R - ref(ii,:), 'fro') < 1e-12, 'scaled incoming target weights failed');
+
+p.l2scale = false;
 main = kernel3d(@(s, t) kron(K.eval(s, t), [1 2; 3 4]));
 x = repelem(allsrc.r, 1, 2);  slf = [16 1 10 4];
 C = byindex.proxyfun(srfs, main, [], p, 'c', x, x, slf, [], 1, zeros(3, 1));
 R = byindex.proxyfun(srfs, main, [], p, 'r', x, x, slf, [], 1, zeros(3, 1));
 B = byindex.proxyfun(srfs, main, [], p, x, slf, [], 1, zeros(3, 1));
 assert(norm(B - [C; R.'], 'fro') < 1e-12, 'nonsymmetric rskelf stacking failed');
+p.l2scale = true;
+C = byindex.proxyfun(srfs, main, [], p, 'c', x, x, slf, [], 1, zeros(3, 1));
+R = byindex.proxyfun(srfs, main, [], p, 'r', x, x, slf, [], 1, zeros(3, 1));
+B = byindex.proxyfun(srfs, main, [], p, x, slf, [], 1, zeros(3, 1));
+assert(norm(B - [C; R.'], 'fro') < 1e-12, 'scaled nonsymmetric rskelf stacking failed');
+p.l2scale = false;
 
 p.kern_out = kernel3d(@(s, t) kron(K.eval(s, t), [1 2 3]));
 caught = false;
@@ -266,6 +299,36 @@ opts = struct('type', 'rskelf', 'occ', 8, 'occ_max', 9, ...
 funs = byindex.flamfuns(S, K, 1e-4, [], opts);
 assert(funs.occ == 9, 'split-plane points changed the occupancy estimate');
 
+end
+
+
+function test_quadopts()
+% The FLAM representation fixes replacement and oversampling output modes.
+
+eps = 1e-6;
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+K = kernel3d('l','s') + kernel3d.eye(1);
+srfrs = [S,S+[3;0;0]];
+Kifmm = [1 2 3;4 5 6].*kernel3d('l','s');
+for l2scale = [false,true]
+    opts = struct('type','rskelf', ...
+        'quadopts',struct('corrections',true,'l2scale',l2scale), ...
+        'proxyopts',struct('nsrc',24));
+    funs = byindex.flamfuns(S,K,eps,[],opts);
+    A = funs.Afun(1:S.npts,1:S.npts);
+    ref = surfermat(S,K,eps,struct('ifoversamp',false,'l2scale',l2scale));
+    err = norm(A-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-12, 'rskelf correction mode: %.2e', err);
+
+    opts.type = 'ifmm';
+    opts.quadopts = struct('ifreturnovers',false,'unif_novers',false,'l2scale',l2scale);
+    funs = byindex.flamfuns(srfrs,Kifmm,eps,[],opts);
+    A = funs.Afun(1:size(funs.rx,2),1:size(funs.cx,2))*funs.xinterp + funs.Q;
+    ref = surfermat(srfrs,Kifmm,eps,struct('unif_nover',true,'l2scale',l2scale));
+    err = norm(A-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-10, 'ifmm oversampling output mode: %.2e', err);
+    assert(funs.proxy.l2scale == l2scale, 'proxy L2 scaling flag was lost');
+end
 end
 
 

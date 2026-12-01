@@ -13,7 +13,10 @@ function F = tangent_block(src, vds, scalar_rows, opdim, use_pinv)
 %
 %   See also KERNEL3D.TANGENT_KERN
 
-n         = size(src.r, 2);
+r         = src.r(:,:);
+du        = src.du(:,:);
+dv        = src.dv(:,:);
+n         = size(r, 2);
 k         = size(vds, 2);
 n_sc      = numel(scalar_rows);
 opdim_tan  = opdim;
@@ -26,7 +29,7 @@ else
 end
 
 for p = 1:n
-    B = [src.du(:,p), src.dv(:,p)];  % 3x2
+    B = [du(:,p), dv(:,p)];  % 3x2
     if use_pinv
         C = (B'*B) \ B';              % 2x3
     else

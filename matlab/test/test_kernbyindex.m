@@ -12,6 +12,33 @@ test_extra_targ_field();
 test_shared_nodes();
 test_oversampled_sources();
 test_old_signature_rejected();
+test_l2scale();
+
+
+function test_l2scale()
+% Scaled replacement/additive corrections are applied once, with component
+% weights interleaved in the same order as surfermat.
+
+eps = 1e-6;
+S = slicesurfer(geometries.ellipsoid([1,1.2,1.5],[1,1,1],[],4),1);
+K = kernel3d.ones(2,3);
+opts = struct('l2scale',true,'ifoversamp',false);
+ref = surfermat(S,K,eps,opts);
+for corrections = [false,true]
+    opts.nonsmoothonly = true;
+    opts.corrections = corrections;
+    Q = surfermat(S,K,eps,opts);
+    entryopts = struct('l2scale',true,'replace_quadcorr',~corrections);
+    A = byindex.kernbyindex(1:size(ref,1),1:size(ref,2),S,K,Q,entryopts);
+    err = norm(A-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-12, 'L2-scaled entries: %.2e', err);
+    ii = [size(ref,1);1;3;size(ref,1);2];
+    jj = [size(ref,2),2,1,18,2];
+    A = byindex.kernbyindex(ii,jj,S,K,Q,entryopts);
+    err = norm(A-ref(ii,jj),'fro')/norm(ref(ii,jj),'fro');
+    assert(err < 1e-12, 'L2-scaled repeated/permuted indices: %.2e', err);
+end
+end
 
 
 function test_mixed_opdims()

@@ -34,6 +34,8 @@ function [Kpxy, nbr] = proxyfun(surfers, kern, targs, proxy, varargin)
 %     proxy.kern_out - (kern) kernel from slf to the proxies, spanning
 %                      the far field of kern
 %     proxy.kern_in  - (kern) kernel from the proxies to slf, likewise
+%     proxy.l2scale  - (false) use sqrt weights at sources, targets and
+%                      proxies. Target weights are one when not provided.
 %
 %   FLAM arguments:
 %   x, rx, cx - point for each row/column index
@@ -73,7 +75,7 @@ if numel(varargin) == 1
         if isfield(p, 'lvl'), lvl0 = p.lvl; end
         if lvl > lvl0
             p = byindex.proxy_points(kp, proxy.width/2^(lvl-1), proxy.eps, searchopts);
-            for f = intersect(fieldnames(proxy), {'kern_out', 'kern_in'}).'
+            for f = intersect(fieldnames(proxy), {'kern_out', 'kern_in', 'l2scale'}).'
                 p.(f{1}) = proxy.(f{1});
             end
         end
@@ -83,6 +85,8 @@ if numel(varargin) == 1
     return
 end
 
+l2scale = false;
+if isfield(proxy, 'l2scale'), l2scale = proxy.l2scale; end
 ifaddtrans = false;
 if numel(varargin) == 5
     [rx, slf, nbr, l, ctr] = varargin{:};
@@ -228,7 +232,11 @@ if rc == 'c'
             ktmp = kout(irow, min(isrc, end));
             matuni = ktmp.eval(srcp, pxy);
             if ktmp.opdims(2) == 1, matuni = kron(matuni, eye(opdims_src)); end
-            matuni = matuni .* wsrc;
+            if l2scale
+                matuni = repelem(sqrt(pw(:)), nout(irow)).*matuni.*sqrt(wsrc);
+            else
+                matuni = matuni .* wsrc;
+            end
             Kpxy(prow(irow):prow(irow+1)-1, f_col) = matuni(:, ijuni2);
         end
     end
@@ -247,12 +255,24 @@ if rc == 'r' || ifaddtrans
         [iuni, iiuni2] = decode(double(slf(f_row)) - irowlocs(irow), opdims_trg);
 
         targinfo = ptinfo(targs(irow), iuni, unique([{}, kin(min(irow, end), :).targ_fields]));
+        if l2scale
+            wtarg = ones(numel(iuni),1);
+            if isfield(targs(irow), 'wts') || isprop(targs(irow), 'wts')
+                w = targs(irow).wts(:);
+                wtarg = sqrt(w(iuni));
+            end
+            wtarg = repelem(wtarg, opdims_trg);
+        end
 
         for isrc = 1:size(kin, 2)
             ktmp = kin(min(irow, end), isrc);
             matuni = ktmp.eval(pxy, targinfo);
             if ktmp.opdims(1) == 1, matuni = kron(matuni, eye(opdims_trg)); end
-            matuni = matuni .* repelem(pw(:).', nin(isrc));
+            if l2scale
+                matuni = wtarg.*matuni.*repelem(sqrt(pw(:).'), nin(isrc));
+            else
+                matuni = matuni .* repelem(pw(:).', nin(isrc));
+            end
             Ktrg(f_row, pcol(isrc):pcol(isrc+1)-1) = matuni(iiuni2, :);
         end
     end
