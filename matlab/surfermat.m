@@ -17,6 +17,7 @@ function [sysmat,objover,rfac] = surfermat(surferobj,kern,eps,opts)
 %           opts.l2scale        = (false) scale rows by sqrt(wts), cols by 1/sqrt(wts)
 %           opts.unif_nover     = (0) if nonzero, enforce uniform oversampling order
 %           opts.ifoversamp     = (1) if 0, skip oversampling
+%           opts.forcesmooth    = (false) smooth rule only, without identity terms
 %           opts.ifreturnovers  = (1) if 1, objover holds precomputed
 %                                 oversampled surfers, otherwise just the
 %                                 oversampling orders
@@ -274,7 +275,7 @@ for i = 1:nsurfers
             end
         end
 
-        if isempty(sysmat_tmp) && i == j && isa(ktmp.diag, 'function_handle')
+        if ~forcesmooth && isempty(sysmat_tmp) && i == j && isa(ktmp.diag, 'function_handle')
             % no quadrature was built, but the identity term is still needed
             sysmat_tmp = sparse(opdims(1)*surferi.npts, opdims(2)*surferj.npts);
         end
@@ -289,7 +290,7 @@ for i = 1:nsurfers
         end
 
         % identity/self ("delta") term
-        if i == j && isa(ktmp.diag, 'function_handle')
+        if ~forcesmooth && i == j && isa(ktmp.diag, 'function_handle')
             Dvals = ktmp.diag(diag_ptinfo(surferi));
             sysmat_tmp = add_delta_block(sysmat_tmp, Dvals, opdims(1), opdims(2));
         end

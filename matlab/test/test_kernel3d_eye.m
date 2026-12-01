@@ -7,6 +7,30 @@ test_eye_scalar();
 test_eye_block();
 test_eye_algebra();
 test_eye_radial();
+test_forcesmooth();
+
+
+function test_forcesmooth()
+% forcesmooth returns smooth quadrature without the identity term.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+eps = 1e-8;
+for kern = {kernel3d.eye, kernel3d.eye([2,1;0,3])}
+    for mode = {'dense','corrections','nonsmoothonly'}
+        opts = struct('forcesmooth',true,'ifoversamp',false);
+        if ~strcmp(mode{1},'dense'), opts.(mode{1}) = true; end
+        A = surfermat(S,kern{1},eps,opts);
+        assert(nnz(A) == 0, 'forcesmooth retained an identity term');
+    end
+end
+
+kern = kernel3d('l','s');
+opts = struct('forcesmooth',true,'ifoversamp',false);
+A = surfermat(S,kern+kernel3d.eye(2),eps,opts);
+ref = surfermat(S,kern,eps,opts);
+assert(norm(A-ref,'fro') < 1e-12*max(1,norm(ref,'fro')), ...
+    'forcesmooth: shifted kernel differs from smooth kernel');
+end
 
 
 function test_eye_scalar()

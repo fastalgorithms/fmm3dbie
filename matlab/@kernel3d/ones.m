@@ -42,11 +42,31 @@ obj.eval = @(s,t) repmat(A, size(t.r(:,:),2), size(s.r(:,:),2));
 
 obj.fmm = @fmm_;
     function varargout = fmm_(eps, s, t, sigma) 
-        if isnumeric(t), nt = size(t(:,:),2); else, nt = size(t.r(:,:),2); end
+        if isnumeric(t), targ = t(:,:); else, targ = t.r(:,:); end
+        nt = size(targ,2);
         ns = size(s.r(:,:),2);
         ndens = numel(sigma)/(n*ns);
         blk = A * reshape(sum(reshape(sigma, n, ns, ndens), 2), n, ndens);
         pot = reshape(repmat(reshape(blk, m, 1, ndens), 1, nt), m*nt, ndens);
+        % Omit coincident pairs, as in eval_mask and the other FMMs.
+        src = s.r(:,:);
+        d = max(size(src,1),size(targ,1));
+        src(end+1:d,:) = 0;
+        targ(end+1:d,:) = 0;
+        r = [src,targ];
+        thresh = 2^-51 * max(max(r,[],2)-min(r,[],2));
+        if thresh == 0, thresh = realmin; end
+        [tf, loc] = ismembertol(src.',targ.',thresh,'ByRows',true, ...
+            'OutputAllIndices',true,'DataScale',1);
+        if any(tf)
+            js = find(tf);
+            it = vertcat(loc{js});
+            is = repelem(js,cellfun(@numel,loc(js)));
+            keep = vecnorm(targ(:,it)-src(:,is)) <= thresh;
+            sig = reshape(sum(reshape(sigma,n,ns,ndens),1),ns,ndens);
+            self = sparse(it(keep),is(keep),1,nt,ns)*sig;
+            pot = pot - repelem(self,m,1);
+        end
         if nargout > 0, varargout{1} = pot; end
         if nargout > 1
             error('KERNEL3D:ones:fmm', 'Too many output arguments.');

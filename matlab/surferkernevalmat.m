@@ -47,6 +47,8 @@ if isnumeric(targobj)
 else
     targinfo = targobj;
 end
+onsurf = (isfield(targinfo,'patch_id') || isprop(targinfo,'patch_id')) && ...
+    any(targinfo.patch_id(:) > 0);
 
 % get opts from struct if available
 nonsmoothonly = false;
@@ -159,7 +161,11 @@ for j = 1:nsurfers
     wtsover = wtsover(:).';
 
     if (~nonsmoothonly)
-        sysmat_tmp = (ktmp.eval(surferjover,targinfo).*wtsover)*xinterp;
+        if onsurf
+            sysmat_tmp = (ktmp.eval_mask(surferjover,targinfo).*wtsover)*xinterp;
+        else
+            sysmat_tmp = (ktmp.eval(surferjover,targinfo).*wtsover)*xinterp;
+        end
     end
 
     if adaptive_correction && ~isempty(ktmp.getquad)

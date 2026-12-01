@@ -41,6 +41,7 @@ failures = test_arithmetic(failures, zk, eps, src, targ, srcd, targd);
 failures = test_zeros(failures, eps, nsd, ntd, srcd, targd);
 failures = test_times(failures, eps, nsd, ntd, srcd, targd);
 failures = test_fmm_ndens(failures, eps, ns, src, targ);
+test_stok_complex();
 
 nfail = numel(failures);
 if nfail > 0
@@ -50,6 +51,34 @@ end
 
 
 % =========================================================================
+
+function test_stok_complex()
+% Stokes FMMs reject complex densities and combined-layer coefficients.
+
+src = struct('r',[0,1,0.3,-0.5;0,0,0.7,-0.2;0,0.2,-0.4,0.3], ...
+    'n',repmat([0;0;1],1,4));
+targ = struct('r',[2,3;1,-1;0.5,0.7],'n',repmat([1;0;0],1,2));
+for type = {'s','d','sp','c','cp'}
+    caught = false;
+    try
+        stok3d.fmm(1e-8,src,targ,type{1},1i*ones(12,2),[1;1]);
+    catch e
+        caught = strcmp(e.identifier,'STOK3D:fmm:complex');
+    end
+    assert(caught, 'complex Stokes density was not rejected');
+end
+for type = {'c','cp'}
+    caught = false;
+    try
+        stok3d.fmm(1e-8,src,targ,type{1},ones(12,1),[1;1i]);
+    catch e
+        caught = strcmp(e.identifier,'STOK3D:fmm:complex');
+    end
+    assert(caught, 'complex Stokes coefficients were not rejected');
+end
+
+end
+
 
 function failures = test_per_kernel(failures, zk, eps, src, targ, srcd, targd, S, targ_off)
 % FD-prime and FMM checks for all basic kernels, the laplace and

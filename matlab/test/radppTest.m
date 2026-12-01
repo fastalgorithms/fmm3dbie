@@ -50,6 +50,7 @@ test_radgreen_mfie();
 test_radgreen_fmm();
 test_radgreen_2d();
 test_fmm_option();
+test_complex_fmm();
 test_grad_ntrace();
 test_radpp_sum();
 
@@ -1156,6 +1157,49 @@ for K = {Ks + 2*Kd, Ks - Ksp, kernel3d.interleave([Ks Kd; Ksp Ks])}
     assert(err < 1e-10, 'fmm option arithmetic: %.2e', err);
 end
 
+end
+
+
+function test_complex_fmm()
+% Real radial FMMs preserve complex densities; complex Green's functions
+% and combined-layer coefficients use the corresponding real or complex FMM.
+
+src = struct('r',[0,1,0.3,-0.5;0,0,0.7,-0.2;0,0.2,-0.4,0.3], ...
+    'n',repmat([0;0;1],1,4));
+targ = struct('r',[2,3;1,-1;0.5,0.7],'n',repmat([1;0;0],1,2));
+for type = {'s','d','sp','dp','grad'}
+    kern = kernel3d(@lap3d.green,type{1},'fmm',@lfmm3d);
+    dens = [1i*ones(4,1),complex(randn(4,1),randn(4,1))];
+    ref = kern.eval(src,targ)*dens;
+    check_close(kern.fmm(1e-10,src,targ,dens),ref,1e-9,'complex radial FMM');
+end
+
+% Complex Green's functions use the complex FMM directly.
+zk = 1.1;
+g = @(s,t) helm3d.green(zk,s,t);
+fmm = @(eps,s,pg,t,pgt) hfmm3d(eps,zk,s,pg,t,pgt);
+kern = kernel3d(g,'d','fmm',fmm);
+ref = kern.eval(src,targ)*dens;
+check_close(kern.fmm(1e-10,src,targ,dens),ref,1e-9,'complex Helmholtz FMM');
+
+% Complex fits and coefficients are retained with either real or complex FMMs.
+for pair = {{@lap3d.green,@lfmm3d},{g,fmm}}
+    p = pair{1};
+    for type = {'c','cp'}
+        kern = kernel3d.radpp(p{1},[1e-6,6],type{1},[1i,2+3i],'fmm',p{2});
+        for sig = {real(dens),dens}
+            ref = kern.eval(src,targ)*sig{1};
+            check_close(kern.fmm(1e-10,src,targ,sig{1}),ref,1e-9,'complex fitted FMM');
+        end
+    end
+end
+end
+
+
+function check_close(actual, expected, tol, name)
+assert(isequal(size(actual),size(expected)), '%s: output shape', name);
+err = norm(actual-expected,'fro')/max(1,norm(expected,'fro'));
+assert(isfinite(err) && err < tol, '%s: error %.2e', name, err);
 end
 
 

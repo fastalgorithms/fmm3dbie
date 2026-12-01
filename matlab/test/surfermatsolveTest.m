@@ -162,6 +162,28 @@ for k = 1:numel(opts_f)
 end
 
 
+test_dense_corrections();
+
+
+function test_dense_corrections()
+% Supplied corrections include identity terms once, as in a fresh solve.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+eps = 1e-8;
+for kern = {kernel3d.eye, kernel3d('l','s')+kernel3d.eye(2)}
+    K = kern{1};
+    opts = struct('solver','dense','ifoversamp',false,'checkcors',false);
+    [cors,objover] = surfermat(S,K,eps,struct('corrections',true,'ifoversamp',false));
+    rhs = randn(S.npts,2);
+    ref = surfermatsolve(S,K,rhs,eps,[],[],opts);
+    sol = surfermatsolve(S,K,rhs,eps,objover,cors,opts);
+    assert(isequal(size(sol),size(ref)), 'dense supplied corrections: output shape');
+    err = norm(sol-ref,'fro')/max(1,norm(ref,'fro'));
+    assert(isfinite(err) && err < 1e-12, 'dense supplied corrections: %.2e', err);
+end
+end
+
+
 function y = throw_precond(x)
 error('test:precond', 'called');
 end

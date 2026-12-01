@@ -7,6 +7,157 @@ test_eval_paths();
 test_objover_modes();
 test_block_kernels();
 test_batched_kerneval();
+test_apply_options();
+test_constant_fmm();
+test_eval_nooversamp();
+
+
+function test_apply_options()
+% Multiple densities and L2 scaling, with one or several source surfers.
+
+S = slicesurfer(geometries.ellipsoid([1,1.2,1.5],[1,1,1],[],4), 1);
+eps = 1e-8;
+kern = kernel3d('l','s') + kernel3d.eye(0.5);
+
+for ns = 1:3
+    srfrs = repmat(S,1,ns);
+    for j = 2:ns, srfrs(j) = S + [3*(j-1);0;0]; end
+    for l2scale = [false,true]
+        opts = struct('unif_nover',true,'l2scale',l2scale);
+        A = surfermat(srfrs,kern,eps,opts);
+        opts.corrections = true;
+        [cors,objover] = surfermat(srfrs,kern,eps,opts);
+        dens = complex(randn(size(A,2),2),randn(size(A,2),2));
+        for usefmm = [false,true]
+            opts.usefmm = usefmm;
+            for ov = {objover, []}
+                pot = surfermatapply(srfrs,kern,dens,eps,ov{1},cors,opts);
+                check_close(pot,A*dens,1e-6,'apply options');
+            end
+        end
+    end
+end
+
+% Order cells broadcast by source, including distinct orders and a single cell.
+srfrs = [S,S+[3;0;0],S+[6;0;0]];
+kern = kernel3d.ones;
+dens = randn(3*S.npts,2);
+orders = {S.norders+1,S.norders+2,S.norders+3};
+fullorders = repmat(orders,3,1);
+cors = sparse(3*S.npts,3*S.npts);
+ref = surfermatapply(srfrs,kern,dens,eps,fullorders,cors);
+for ov = {orders,orders.',{S.norders+1},S.norders+1}
+    pot = surfermatapply(srfrs,kern,dens,eps,ov{1},cors);
+    if numel(ov{1}) == 3
+        check_close(pot,ref,1e-12,'order cell broadcast');
+    else
+        fullorders = repmat({S.norders+1},3,3);
+        u = surfermatapply(srfrs,kern,dens,eps,fullorders,cors);
+        check_close(pot,u,1e-12,'single order broadcast');
+    end
+end
+
+% Component densities and a matrix of kernels use the per-pair apply path.
+k1 = kernel3d.ones(2,3);
+k2 = 2*k1;
+kerns = [k1,k2;k2,k1];
+srfrs = srfrs(1:2);
+opts = struct('ifoversamp',false,'l2scale',true);
+A = surfermat(srfrs,kerns,eps,opts);
+opts.corrections = true;
+[cors,objover] = surfermat(srfrs,kerns,eps,opts);
+dens = randn(size(A,2),3);
+for usefmm = [false,true]
+    opts.usefmm = usefmm;
+    pot = surfermatapply(srfrs,kerns,dens,eps,objover,cors,opts);
+    check_close(pot,A*dens,1e-12,'block apply');
+end
+
+% Multiple patches exercise off-patch target updates in the direct path.
+S = slicesurfer(geometries.sphere(1,1,[],4,1),[1,2]);
+kern = kernel3d('l','sg');
+opts = struct('ifoversamp',false,'l2scale',true);
+A = surfermat(S,kern,eps,opts);
+opts.corrections = true;
+[cors,objover] = surfermat(S,kern,eps,opts);
+dens = randn(S.npts,2);
+for usefmm = [false,true]
+    opts.usefmm = usefmm;
+    for ov = {objover,[]}
+        pot = surfermatapply(S,kern,dens,eps,ov{1},cors,opts);
+        check_close(pot,A*dens,1e-6,'multiple patches');
+    end
+end
+
+% A rectangular kernel batches unequal source sizes after interpolation.
+srfrs = [slicesurfer(S,1),S+[3;0;0]];
+kern = kernel3d.ones(2,3);
+opts = struct('l2scale',true,'unif_nover',true);
+A = surfermat(srfrs,kern,eps,opts);
+opts.corrections = true;
+[cors,objover] = surfermat(srfrs,kern,eps,opts);
+dens = randn(size(A,2),2);
+check_close(surfermatapply(srfrs,kern,dens,eps,objover,cors,opts), ...
+    A*dens,1e-12,'rectangular batched apply');
+end
+
+
+function test_constant_fmm()
+% Constant FMMs omit coincident pairs; quadrature restores them once.
+
+src = struct('r',[0,1,0;0,0,0;0,0,0]);
+targ = struct('r',[0,0,1,2;0,0,0,0;0,0,0,0]);
+kern = kernel3d.ones(2,3);
+dens = complex(randn(9,2),randn(9,2));
+ref = kern.eval_mask(src,targ)*dens;
+check_close(kern.fmm(1e-8,src,targ,dens),ref,1e-12,'constant FMM');
+check_close(kern.fmm(1e-8,src,targ.r,dens),ref,1e-12,'numeric constant FMM');
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+kern = kernel3d.ones;
+A = surfermat(S,kern,1e-8);
+dens = randn(S.npts,2);
+ref = repmat(S.wts(:).'*dens,S.npts,1);
+check_close(A*dens,ref,1e-12,'constant integral');
+for usefmm = [false,true]
+    pot = surfermatapply(S,kern,dens,1e-8,[],[],struct('usefmm',usefmm));
+    check_close(pot,A*dens,1e-12,'constant apply');
+end
+
+end
+
+
+function test_eval_nooversamp()
+% On-surface direct evaluation and no-oversampling order cells stay finite.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+kern = kernel3d('l','s');
+eps = 1e-8;
+dens = randn(S.npts,2);
+opts = struct('ifoversamp',false,'corrections',true,'ifreturnovers',false);
+[cors,orders] = surferkernevalmat(S,kern,S,eps,opts);
+A = surferkernevalmat(S,kern,S,eps,struct('ifoversamp',false));
+for usefmm = [false,true]
+    opts = struct('corrections',cors,'objover',{orders},'usefmm',usefmm);
+    pot = surferkerneval(S,kern,dens,S,eps,opts);
+    assert(all(isfinite(pot(:))), 'on-surface evaluation is nonfinite');
+    check_close(pot,A*dens,1e-6,'on-surface evaluation');
+end
+
+targs = S.r+[3;0;0];
+A = surferkernevalmat(S,kern,targs,eps,struct('ifoversamp',false));
+[cors,orders] = surferkernevalmat(S,kern,targs,eps, ...
+    struct('ifoversamp',false,'ifreturnovers',false,'corrections',true));
+opts = struct('corrections',cors,'objover',{orders},'usefmm',false);
+check_close(surferkerneval(S,kern,dens,targs,eps,opts),A*dens,1e-12,'numeric evaluation');
+end
+
+
+function check_close(actual, expected, tol, name)
+assert(isequal(size(actual),size(expected)), '%s: output shape', name);
+err = norm(actual-expected,'fro')/max(1,norm(expected,'fro'));
+assert(isfinite(err) && err < tol, '%s: error %.2e', name, err);
+end
 
 
 function test_apply_paths()

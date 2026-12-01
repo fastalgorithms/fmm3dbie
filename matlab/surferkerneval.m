@@ -15,7 +15,7 @@ function pot = surferkerneval(surferobj, kern, dens, targobj, eps, opts)
 % Optional input:
 %   opts  - options structure
 %           opts.corrections = sparse correction matrix as returned by
-%                              surferkernevalmat with nonsmoothonly/corrections
+%                              surferkernevalmat with corrections=true
 %                              recomputed if empty
 %           opts.objover     = oversampling specification, one of:
 %                              []       recompute from scratch
@@ -62,7 +62,8 @@ if isnumeric(targobj)
 else
     targinfo = targobj;
 end
-
+onsurf = (isfield(targinfo,'patch_id') || isprop(targinfo,'patch_id')) && ...
+    any(targinfo.patch_id(:) > 0);
 
 
 nsurfers = length(surfers);
@@ -200,7 +201,7 @@ for j = 1:nsurfers
             xinterp = kron(xinterp, eye(ktmp.opdims(2)));
         else
             surferjover = surferj;
-            xinterp = speye(numel(wts));
+            xinterp = speye(ktmp.opdims(2)*surferj.npts);
         end
     end
     wtsover = repmat(surferjover.wts(:).', ktmp.opdims(2), 1);
@@ -211,6 +212,8 @@ for j = 1:nsurfers
         continue
     elseif usefmm && ~isempty(ktmp.fmm)
         pot_j = ktmp.fmm(eps,surferjover,targinfo,dens_j);
+    elseif onsurf
+        pot_j = ktmp.eval_mask(surferjover,targinfo)*dens_j;
     else
         pot_j = ktmp.eval(surferjover,targinfo)*dens_j;
     end
