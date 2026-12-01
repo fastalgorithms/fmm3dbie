@@ -229,6 +229,8 @@ end
 
 function check(a, b, tol, label)
 
+assert(all(isfinite(a(:))) && all(isfinite(b(:))), ...
+    '%s with corrections: non-finite values', label);
 err = max(abs(a(:) - b(:))) / max(abs(a(:)));
 assert(err < tol, '%s with corrections: error %g', label, err);
 
