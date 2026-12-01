@@ -9,6 +9,7 @@ test_getquad_sub_flags();
 test_getquad_corrections();
 test_getquad_corrections_pattern();
 test_getnearquad_kern();
+test_getnearquad_kern_block();
 test_kernel_order();
 test_radpp_corrections();
 
@@ -266,11 +267,130 @@ K     = kernel3d.lap3d('s');
 gnq   = @(varargin) getfield(lap3d.dirichlet.get_quadrature_correction( ...
             S, eps, [1; 0], S, struct('format', 'rsc')), 'wnear');
 
+Aref = kernel3d.getquad_corrections(K, S, eps, S, nover);
+
+% the kernel3d itself, an eval wrapper, and a kernel3d with only eval set
+Ke = kernel3d();
+Ke.eval = K.eval;
+kerns = {K, struct('eval', K.eval), Ke};
+for k = 1:numel(kerns)
+    A   = getnearquad_kern(S, kerns{k}, eps, gnq, [], struct('nover', nover));
+    assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
+        'getnearquad_kern: case %d, non-finite entries', k);
+    err = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
+    assert(err < tol, 'getnearquad_kern: case %d, error %g', k, err);
+end
+
+% kernels that need source normals (d) or target normals (sp), with the
+% default self targets
+types = {'d', 'sp'};
+dpars = {[0; 1], [1; 0]};
+iprime = {0, 1};
+for k = 1:numel(types)
+    K   = kernel3d.lap3d(types{k});
+    gnq = @(varargin) getfield(lap3d.dirichlet.get_quadrature_correction( ...
+              S, eps, dpars{k}, S, struct('format', 'rsc', 'iprime', ...
+              iprime{k})), 'wnear');
+    A    = getnearquad_kern(S, K, eps, gnq, [], struct('nover', nover));
+    Aref = kernel3d.getquad_corrections(K, S, eps, S, nover);
+    assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
+        'getnearquad_kern: %s, non-finite entries', types{k});
+    err = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
+    assert(err < tol, 'getnearquad_kern: %s, error %g', types{k}, err);
+end
+
+% off-surface targets whose normals have other layouts that the smooth
+% rule slices: k = 1 target with a row (1, 3), and k = 2 targets with
+% (2, 1, 3), one row per target once flattened
+K    = kernel3d.lap3d('sp');
+tn   = {S.n(:,1).', reshape(S.n(:,1:2).', 2, 1, 3)};
+for k = 1:numel(tn)
+    t    = struct('r', 1.05*S.r(:,1:k), 'n', S.n(:,1:k));
+    gnq  = @(varargin) getfield(lap3d.dirichlet.get_quadrature_correction( ...
+               S, eps, [1; 0], t, struct('format', 'rsc', 'iprime', 1)), 'wnear');
+    A    = getnearquad_kern(S, K, eps, gnq, struct('r', t.r, 'n', tn{k}), ...
+               struct('nover', nover));
+    Aref = kernel3d.getquad_corrections(K, S, eps, t, nover);
+    lbl  = mat2str(size(tn{k}));
+    assert(nnz(Aref) > 0, 'getnearquad_kern: normals %s, no near patches', lbl);
+    assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
+        'getnearquad_kern: normals %s, non-finite entries', lbl);
+    err  = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
+    assert(err < tol, 'getnearquad_kern: normals %s, error %g', lbl, err);
+end
+
+% raw weights (subtract = false) keep the legacy probe slice metric(:,1)
+% of a declared target field with neither point layout, (2, 2, 3) for
+% three targets, or an ambiguous one, (2, 2, 2) and (2, 4) for two, and
+% slice a field it skips along its point axis, (3, 2) for three
+Km   = kernel3d();
+Km.eval = @(s,t) probe_metric(s, t, [1; 2]);
+Km.targ_fields = {'metric'};
+w2   = @(nq) [ones(1, nq); 2*ones(1, nq)];
+gnq  = @(varargin) w2(varargin{end});
+mets = {reshape(1:12, 2, 2, 3), reshape(1:8, 2, 2, 2), ...
+        reshape(1:8, 2, 4), reshape(1:6, 2, 3).'};
+nts  = [3, 2, 2, 3];
+for k = 1:numel(mets)
+    t    = struct('r', 1.05*S.r(:,1:nts(k)), 'metric', mets{k});
+    A    = getnearquad_kern(S, Km, eps, gnq, t, struct('subtract', false));
+    rsc  = getnear(S, t);
+    Aref = conv_rsc_to_spmat(S, rsc.row_ptr, rsc.col_ind, ...
+               w2(rsc.iquad(end)-1), kernel3d.rsc_interleave_full(2, 1));
+    assert(isequal(size(A), [2*nts(k), S.npts]) && nnz(Aref) > 0 && ...
+        isequal(A, Aref), 'getnearquad_kern: raw 2x1 blocks, metric %s', ...
+        mat2str(size(mets{k})));
+end
+
+% a target field stored one row per point, mean_curv (npts, 1)
+K    = kernel3d.belpde('rlb');
+gnq  = @(varargin) getfield(belpde.get_quadrature_correction(S, 'rlb', ...
+           K.zk, eps, S, struct('format', 'rsc')), 'wnear');
 A    = getnearquad_kern(S, K, eps, gnq, [], struct('nover', nover));
 Aref = kernel3d.getquad_corrections(K, S, eps, S, nover);
 assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
-    'getnearquad_kern: non-finite entries');
+    'getnearquad_kern: rlb, non-finite entries');
 err  = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
-assert(err < tol, 'getnearquad_kern: error %g', err);
+assert(err < tol, 'getnearquad_kern: rlb, error %g', err);
+
+end
+
+
+function v = probe_metric(s, t, m)
+% 2x1 kernel for the raw-weight tests, where only the dimension probe of
+% getnearquad_kern evaluates it; checks that the probe passes metric m
+assert(isequal(t.metric, m), 'getnearquad_kern: probe metric %s', ...
+    mat2str(t.metric));
+v = t.metric * ones(1, size(s.r, 2));
+end
+
+
+function test_getnearquad_kern_block()
+% getnearquad_kern with a nonsymmetric 2x3 block kernel that needs target
+% normals, and a callback that returns the packed weights as one column.
+
+S     = geometries.sphere(1, 2, [0;0;0], 4, 1);
+eps   = 1e-6;
+nover = 7;
+tol   = 1e-11;
+toff  = struct('r', 1.05*S.r(:,1:60), 'n', S.n(:,1:60));
+M     = [1; 5];                               % M*N: six distinct entries
+N     = [1 2 3];
+K     = M * kernel3d.lap3d('sp') * N;
+ws    = getfield(lap3d.dirichlet.get_quadrature_correction(S, eps, [1; 0], ...
+            toff, struct('format', 'rsc', 'iprime', 1)), 'wnear');
+ws    = ws(:).';                              % (1, nquad)
+coef  = reshape((M*N).', [], 1);              % row-major block entries
+gnq   = @(varargin) reshape(coef * ws, [], 1);
+
+A    = getnearquad_kern(S, K, eps, gnq, toff, struct('nover', nover));
+Aref = kron(kernel3d.getquad_corrections(kernel3d.lap3d('sp'), S, eps, ...
+           toff, nover), M*N);
+assert(isequal(size(A), size(Aref)), 'getnearquad_kern block: size %s', ...
+    mat2str(size(A)));
+assert(all(isfinite(nonzeros(A))) && all(isfinite(nonzeros(Aref))), ...
+    'getnearquad_kern block: non-finite entries');
+err  = full(max(abs(A(:) - Aref(:)))) / max(abs(Aref(:)));
+assert(err < tol, 'getnearquad_kern block: error %g', err);
 
 end
