@@ -89,6 +89,11 @@ occ = 2048;
 if isfield(opts, 'occ'), occ = opts.occ; end
 occ_max = 8192;
 if isfield(opts, 'occ_max'), occ_max = opts.occ_max; end
+% One target group has one kernel column per source, in either vector orientation.
+if ~isempty(targs) && (isnumeric(targs) || isscalar(targs)) && ...
+        isvector(kern) && numel(kern) == numel(surfers)
+    kern = reshape(kern,1,[]);
+end
 kern_out = kern;
 if isfield(opts, 'kern_out'), kern_out = opts.kern_out; end
 kern_in = kern;

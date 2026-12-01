@@ -256,6 +256,28 @@ B = byindex.proxyfun(srfs, main, [], p, x, slf, [], 1, zeros(3, 1));
 assert(norm(B - [C; R.'], 'fro') < 1e-12, 'scaled nonsymmetric rskelf stacking failed');
 p.l2scale = false;
 
+% Nonsymmetric complex matrices use the adjoint incoming block in rskelf.
+Kc = kernel3d('h','s',1.1+0.7i);
+p.kern_out = [Kc;2*Kc];
+p.kern_in = [Kc,2*Kc,3*Kc];
+main = kernel3d(@(s,t) kron(Kc.eval(s,t),[1 2;3 4]));
+for l2scale = [false,true]
+    p.l2scale = l2scale;
+    C = byindex.proxyfun(srfs,main,[],p,'c',x,x,slf,[],1,zeros(3,1));
+    R = byindex.proxyfun(srfs,main,[],p,'r',x,x,slf,[],1,zeros(3,1));
+    B = byindex.proxyfun(srfs,main,[],p,x,slf,[],1,zeros(3,1));
+    assert(norm(B-[C;R'],'fro') < 1e-12, 'complex rskelf adjoint stacking failed');
+    ref = kron(Kc.eval(p,allsrc),eye(2));
+    if l2scale
+        ref = repelem(sqrt([S.wts;T.wts]),2).*ref.*repelem(sqrt(p.w.'),2);
+    else
+        ref = ref.*repelem(p.w.',2);
+    end
+    ref = [ref,2*ref,3*ref];
+    assert(norm(R-ref(slf,:),'fro') < 1e-12, 'complex incoming proxy block was transposed');
+end
+p.l2scale = false;
+
 p.kern_out = kernel3d(@(s, t) kron(K.eval(s, t), [1 2 3]));
 caught = false;
 try

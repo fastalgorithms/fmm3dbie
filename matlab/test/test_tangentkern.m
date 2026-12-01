@@ -26,6 +26,7 @@ failures = test_chained_multiply(failures, S, ns, wts, src_s, targ, eps);
 failures = test_nrccie_projection(failures, S, ns, wts, src_s, targ, eps, zk);
 failures = test_ndot_multiply(failures, S, ns, wts, src_s, targ, eps);
 failures = test_tensor_fields(failures, src_s, targ);
+failures = test_radial_arithmetic(failures, src_s, targ, zk);
 
 nfail = numel(failures);
 if nfail > 0
@@ -166,6 +167,34 @@ mat = kern.eval(src_tensor,targ_tensor);
 assert(isequal(size(mat),size(ref)), 'tensor tangent kernel size');
 failures = report(failures, 'tensor tangent fields', ...
     norm(mat-ref,'fro')/norm(ref,'fro'),1e-13);
+end
+
+
+function failures = test_radial_arithmetic(failures, src, targ, zk)
+% Arithmetic keeps the tangent projection of radial kernels.
+
+for field = {'r','n','du','dv'}
+    src.(field{1}) = src.(field{1})(:,1:2);
+    targ.(field{1}) = targ.(field{1})(:,1:2);
+end
+g = @(s,t) helm3d.green(zk,s,t);
+kerns = {kernel3d(g,'mfie'),kernel3d.radpp(g,[1e-6,10],'mfie')};
+for k = 1:numel(kerns)
+    T = kernel3d.tangent_kern(kerns{k},[1;2;3],[1;2;3]);
+    ref = T.eval(src,targ);
+    cases = {2*T,2,'scale';T/2,0.5,'divide';-T,-1,'negate'; ...
+        T+T,2,'plus';T-T,0,'minus'};
+    for j = 1:size(cases,1)
+        K = cases{j,1};
+        mat = K.eval(src,targ);
+        expected = cases{j,2}*ref;
+        assert(isequal(K.opdims,[2,2]) && isequal(size(mat),size(expected)), ...
+            'radial tangent arithmetic changed dimensions');
+        label = sprintf('%s tangent %s',kerns{k}.name,cases{j,3});
+        failures = report(failures,label, ...
+            norm(mat-expected,'fro')/max(1,norm(expected,'fro')),1e-12);
+    end
+end
 end
 
 

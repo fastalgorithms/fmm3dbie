@@ -280,7 +280,7 @@ if rc == 'r' || ifaddtrans
     if rc == 'r'
         Kpxy = Ktrg;
     else
-        Kpxy = [Kpxy; Ktrg.'];
+        Kpxy = [Kpxy; Ktrg'];
     end
 end
 

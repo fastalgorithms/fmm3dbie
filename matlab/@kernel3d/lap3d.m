@@ -135,6 +135,7 @@ switch lower(type)
 
     case {'cg', 'cgrad'}
         if nargin < 2 || isempty(coefs), coefs = [1; 1]; end
+        assert(isreal(coefs), 'KERNEL3D.LAP3D: coefs must be real for combined field.');
         obj = grad_kernel('cgrad', 'cg', coefs(:));
 
     otherwise

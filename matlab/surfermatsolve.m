@@ -303,7 +303,7 @@ end
 
 
 function ok = overs_match(objover, novers, surfers)
-% Compare oversampling orders in objover to novers from surfermat.
+% Compare the effective patch orders in objover to those from surfermat.
 ns = numel(surfers);
 precomputed = iscell(objover) && numel(objover) == 2 && ...
     (iscell(objover{1}) || isa(objover{1}, 'surfer'));
@@ -327,15 +327,27 @@ ok = true;
 for i = 1:ns
     for j = 1:ns
         if precomputed
-            if all(isnan(novers{i,j}))
-                nij = surfers{j}.norders;
-            else
-                nij = novers{i,j};
-            end
-            ok = isequal(so{i,j}.norders(:), nij(:));
+            supplied = so{i,j}.norders;
         else
-            ok = isequaln(objover{i,j}(:), novers{i,j}(:));
+            supplied = objover{i,j};
         end
+        base = surfers{j}.norders(:);
+        expected = novers{i,j};
+        if any(isnan(expected(:)))
+            expected = base;
+        elseif isscalar(expected) && isreal(expected)
+            expected = repmat(expected,numel(base),1);
+        else
+            expected = expected(:);
+        end
+        if any(isnan(supplied(:)))
+            supplied = base;
+        elseif isscalar(supplied) && isreal(supplied)
+            supplied = repmat(supplied,numel(base),1);
+        else
+            supplied = supplied(:);
+        end
+        ok = isequaln(supplied,expected);
         if ~ok, return; end
     end
 end

@@ -13,6 +13,7 @@ test_two_surfer_oversampled_decomposition();
 test_target_groups();
 test_chunker_targets();
 test_flamfuns_options();
+test_flamfuns_kernel_vector();
 test_flam_ifmm_oversampled();
 
 
@@ -206,6 +207,36 @@ for target = {targs,struct('r',targs,'wts',[0.2;0.5;1.3])}
     if isstruct(t), expected = sqrt(t.wts(:)).*expected; end
     err = norm(A-expected,'fro')/norm(expected,'fro');
     assert(err < 1e-10, 'L2-scaled off-surface ifmm: %.2e', err);
+end
+end
+
+
+function test_flamfuns_kernel_vector()
+% A column vector of source kernels has the same entries and proxies as
+% a row vector, including sources with different numbers of components.
+
+eps = 1e-4;
+S = slicesurfer(geometries.sphere(1,1,[],3,1),1);
+srfrs = [S,S+[3;0;0]];
+targs = struct('r',[0,1;0,0;4,5]);
+Krow = [kernel3d('l','sg'),kernel3d('stok','s')];
+opts = struct('ifoversamp',false,'proxyopts',struct('nsrc',24));
+ref = surferkernevalmat(srfrs,Krow,targs,eps,struct('ifoversamp',false));
+Prow = [];
+for K = {Krow,reshape(Krow,2,1)}
+    funs = byindex.flamfuns(srfrs,K{1},eps,targs,opts);
+    A = funs.Afun(1:size(funs.rx,2),1:size(funs.cx,2))*funs.xinterp + funs.Q;
+    err = norm(A-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-12, 'source kernel vector entries: %.2e', err);
+    j = [1,S.npts+1,4*S.npts];
+    l = funs.proxy.lvls(:,3);
+    P = funs.pxyfun('c',funs.rx,funs.cx,j,[],l,zeros(size(l)));
+    if isempty(Prow)
+        Prow = P;
+    else
+        err = norm(P-Prow,'fro')/norm(Prow,'fro');
+        assert(err < 1e-12, 'source kernel vector proxies: %.2e', err);
+    end
 end
 end
 

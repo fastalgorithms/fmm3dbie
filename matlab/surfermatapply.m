@@ -67,7 +67,7 @@ if isempty(cors)
 end
 
 
-nsurfers = length(surfers);
+nsurfers = numel(surfers);
 
 lsurfer    = zeros(nsurfers, 1);
 for i=1:nsurfers

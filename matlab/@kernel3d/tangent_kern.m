@@ -42,8 +42,8 @@ tgt_scalar_rows = setdiff((1:tgt_opdim_in)', jds(:));
 % then left  multiply by f_left   ->  f_left * (kernin * f_right)
 obj = mtimes(@f_left, mtimes(kernin, @f_right));
 
-% Restore metadata from the inner kernel
-obj.name         = kernin.name;
+% Keep the transformed kernel custom, with the inner kernel's metadata.
+obj.name         = ['custom ', kernin.name];
 obj.type         = [kernin.type, '_tangent'];
 obj.zk           = kernin.zk;
 obj.ifcomplex    = kernin.ifcomplex;

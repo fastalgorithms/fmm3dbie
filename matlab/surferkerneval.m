@@ -69,7 +69,7 @@ onsurf = (isfield(targinfo,'patch_id') || isprop(targinfo,'patch_id')) && ...
     any(targinfo.patch_id(:) > 0);
 
 
-nsurfers = length(surfers);
+nsurfers = numel(surfers);
 
 opdims_mat = zeros(2, nsurfers);
 lsurfer    = zeros(nsurfers, 1);

@@ -11,6 +11,65 @@ test_apply_options();
 test_constant_fmm();
 test_eval_nooversamp();
 test_target_patch_ids();
+test_cell_lists();
+test_custom_nooversamp();
+
+
+function test_cell_lists()
+% Cell and object lists use every surfer in the same order.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+srfrs = {S,S+[3;0;0],S+[0;3;0],S+[3;3;0]};
+flat = [srfrs{:}];
+kern = kernel3d.ones + kernel3d.eye(0.5);
+eps = 1e-8;
+opts = struct('ifoversamp',false);
+A = surfermat(flat,kern,eps,opts);
+check_close(surfermat(srfrs,kern,eps,opts),A,1e-12,'cell array matrix');
+opts.corrections = true;
+[cors,objover] = surfermat(srfrs,kern,eps,opts);
+dens = randn(size(A,2),2);
+for usefmm = [false,true]
+    opts.usefmm = usefmm;
+    pot = surfermatapply(srfrs,kern,dens,eps,objover,cors,opts);
+    check_close(pot,A*dens,1e-12,'cell array apply');
+end
+
+targs = S.r(:,[1,end]) + 0.1*S.n(:,[1,end]);
+opts = struct('ifoversamp',false);
+A = surferkernevalmat(flat,kern,targs,eps,opts);
+check_close(surferkernevalmat(srfrs,kern,targs,eps,opts),A,1e-12,'cell array evaluation matrix');
+opts.corrections = true;
+[cors,objover] = surferkernevalmat(srfrs,kern,targs,eps,opts);
+for usefmm = [false,true]
+    opts = struct('corrections',cors,'objover',{objover},'usefmm',usefmm);
+    pot = surferkerneval(srfrs,kern,dens,targs,eps,opts);
+    check_close(pot,A*dens,1e-12,'cell array evaluation');
+end
+end
+
+
+function test_custom_nooversamp()
+% An evaluation-only kernel needs no oversampling callback when disabled.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+kern = kernel3d(@(s,t) kron(t.r(1,:).'-s.r(1,:),eye(2))) + kernel3d.eye(eye(2));
+eps = 1e-8;
+opts = struct('ifoversamp',false);
+A = surfermat(S,kern,eps,opts);
+wts = repelem(S.wts(:).',2);
+ref = kern.eval_mask(S,S).*wts + eye(2*S.npts);
+check_close(A,ref,1e-12,'custom matrix without oversampling');
+dens = randn(size(A,2),2);
+pot = surfermatapply(S,kern,dens,eps,[],[],opts);
+check_close(pot,A*dens,1e-12,'custom apply without oversampling');
+
+targs = struct('r',[2,3;1,-1;0.5,0.7]);
+A = surferkernevalmat(S,kern,targs,eps,opts);
+check_close(A,kern.eval(S,targs).*wts,1e-12,'custom evaluation matrix without oversampling');
+pot = surferkerneval(S,kern,dens,targs,eps,opts);
+check_close(pot,A*dens,1e-12,'custom evaluation without oversampling');
+end
 
 
 function test_target_patch_ids()

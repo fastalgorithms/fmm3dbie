@@ -71,10 +71,9 @@ kernel_order = max(arrayfun(@(k) kerns(k).kernel_order, 1:numel(kerns)));
 
     function varargout = fmm_(eps, s, t, sigma)
         if isnumeric(t)
-            nt = size(t(:,:), 2);
-        else
-            nt = size(t.r(:,:), 2);
+            t = struct('r', t);
         end
+        nt = size(t.r(:,:), 2);
         ns = size(s.r(:,:), 2);
         [ridx, cidx] = make_idx(nt, ns);
         ndens = numel(sigma)/(opdims(2)*ns);

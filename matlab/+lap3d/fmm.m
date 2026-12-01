@@ -60,6 +60,9 @@ switch lower(type)
         srcuse.dipoles = nvec(q);
     case {'c', 'combined', 'cp', 'cprime', 'cg'}
         coefs = varargin{1};
+        if ~isreal(coefs)
+            error('LAP3D:fmm:complex', 'LAP3D.FMM requires real combined-layer coefficients.');
+        end
         srcuse.charges = coefs(1) * q;
         srcuse.dipoles = coefs(2) * nvec(q);
     otherwise

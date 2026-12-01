@@ -214,6 +214,28 @@ catch ME
 end
 assert(caught, 'mismatched oversampling orders were not rejected');
 
+% Base orders and a no-oversampling sentinel describe the same two-patch grid.
+S2 = merge(srfrs);
+opts0 = struct('ifoversamp',false,'corrections',true);
+[cors0,objover0] = surfermat(S2,K,eps,opts0);
+rhs0 = ones(S2.npts,1);
+opts0 = struct('solver','dense','ifoversamp',false,'checkcors',false);
+ref0 = surfermatsolve(S2,K,rhs0,eps,[],[],opts0);
+forms = {S2.norders, S2.norders.', S2.norders(1), NaN, ...
+    {S2.norders}, objover0};
+for form = forms
+    sol = surfermatsolve(S2,K,rhs0,eps,form{1},cors0,opts0);
+    err = norm(sol-ref0)/max(1,norm(ref0));
+    assert(err < 1e-12, 'effective dense oversampling orders: %.2e', err);
+end
+caught = false;
+try
+    surfermatsolve(S2,K,rhs0,eps,S2.norders+1,cors0,opts0);
+catch ME
+    caught = contains(ME.message,'objover orders do not match');
+end
+assert(caught, 'different two-patch oversampling orders were not rejected');
+
 % The correction diagnostic tests physical smoothness for an L2-scaled solve.
 opts = struct('l2scale',true,'ifoversamp',false,'corrections',true);
 [cors,objover] = surfermat(S,K,eps,opts);

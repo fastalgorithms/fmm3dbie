@@ -71,7 +71,7 @@ ifoversamp = 1;
 if isfield(opts,'ifoversamp'), ifoversamp = opts.ifoversamp; end
 ifreturnovers = 1;
 if isfield(opts,'ifreturnovers'), ifreturnovers = opts.ifreturnovers; end
-nsurfers = length(surfers);
+nsurfers = numel(surfers);
 
 lsurfer    = zeros(nsurfers,1);
 for i=1:nsurfers
@@ -95,7 +95,7 @@ for i=1:nsurfers
         else
             ktmp = kern(i,j);
         end
-        if ismethod(surfers{j},'oversample')
+        if ismethod(surfers{j},'oversample') && ifoversamp
             novers{i,j} = ktmp.get_overs_orders(surfers{j},surfers{i},eps);
         else
             novers{i,j} = NaN;
