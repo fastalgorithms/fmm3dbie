@@ -20,6 +20,7 @@ if ( endsWith(K.type, '_diff') )
     return
 end
 
+factor = 1;
 switch K.name
     case {'radpp', 'radgreen'}
         % the new type with the same green, fit range (radpp) and options
@@ -37,14 +38,32 @@ switch K.name
         end
     case 'laplace'
         coefs = {};
-        if ( isfield(p, 'coefs') ), coefs = {p.coefs}; end
+        if any(strcmp(K.type, {'s', 'd'}))
+            if isfield(p, 'coefs'), factor = p.coefs; end
+        elseif isfield(p, 'coefs')
+            c = p.coefs;
+            if ~isreal(c)
+                % Native Laplace coefficients have one common complex phase.
+                [~, j] = max(abs(c));
+                factor = c(j);
+                if factor == 0, factor = 1; end
+                c = real(c/factor);
+            end
+            coefs = {c};
+        end
         Kn = kernel3d.lap3d(type, coefs{:});
     case 'helmholtz'
         coefs = {};
-        if ( isfield(p, 'coefs') ), coefs = {p.coefs}; end
+        if any(strcmp(K.type, {'s', 'd'}))
+            if isfield(p, 'coefs'), factor = p.coefs; end
+        elseif isfield(p, 'coefs')
+            coefs = {p.coefs};
+        end
         Kn = kernel3d.helm3d(type, K.zk, coefs{:});
     otherwise
         error('KERNEL3D.NORMALTRACE: Currently only supported for kernel3d.radpp, kernel3d.radgreen, kernel3d.lap3d and kernel3d.helm3d.');
 end
+
+if factor ~= 1, Kn = factor * Kn; end
 
 end

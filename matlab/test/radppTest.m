@@ -50,6 +50,7 @@ test_radgreen_mfie();
 test_radgreen_fmm();
 test_radgreen_2d();
 test_fmm_option();
+test_complex_fmm();
 test_grad_ntrace();
 test_radpp_sum();
 
@@ -1159,6 +1160,49 @@ end
 end
 
 
+function test_complex_fmm()
+% Real radial FMMs preserve complex densities; complex Green's functions
+% and combined-layer coefficients use the corresponding real or complex FMM.
+
+src = struct('r',[0,1,0.3,-0.5;0,0,0.7,-0.2;0,0.2,-0.4,0.3], ...
+    'n',repmat([0;0;1],1,4));
+targ = struct('r',[2,3;1,-1;0.5,0.7],'n',repmat([1;0;0],1,2));
+for type = {'s','d','sp','dp','grad'}
+    kern = kernel3d(@lap3d.green,type{1},'fmm',@lfmm3d);
+    dens = [1i*ones(4,1),complex(randn(4,1),randn(4,1))];
+    ref = kern.eval(src,targ)*dens;
+    check_close(kern.fmm(1e-10,src,targ,dens),ref,1e-9,'complex radial FMM');
+end
+
+% Complex Green's functions use the complex FMM directly.
+zk = 1.1;
+g = @(s,t) helm3d.green(zk,s,t);
+fmm = @(eps,s,pg,t,pgt) hfmm3d(eps,zk,s,pg,t,pgt);
+kern = kernel3d(g,'d','fmm',fmm);
+ref = kern.eval(src,targ)*dens;
+check_close(kern.fmm(1e-10,src,targ,dens),ref,1e-9,'complex Helmholtz FMM');
+
+% Complex fits and coefficients are retained with either real or complex FMMs.
+for pair = {{@lap3d.green,@lfmm3d},{g,fmm}}
+    p = pair{1};
+    for type = {'c','cp'}
+        kern = kernel3d.radpp(p{1},[1e-6,6],type{1},[1i,2+3i],'fmm',p{2});
+        for sig = {real(dens),dens}
+            ref = kern.eval(src,targ)*sig{1};
+            check_close(kern.fmm(1e-10,src,targ,sig{1}),ref,1e-9,'complex fitted FMM');
+        end
+    end
+end
+end
+
+
+function check_close(actual, expected, tol, name)
+assert(isequal(size(actual),size(expected)), '%s: output shape', name);
+err = norm(actual-expected,'fro')/max(1,norm(expected,'fro'));
+assert(isfinite(err) && err < tol, '%s: error %.2e', name, err);
+end
+
+
 function test_radpp_sum()
 % Sums and multiples of radpp kernels of one type are radpp kernels whose
 % fit is the sum of the fits, on the common distances, with the fmms
@@ -1270,6 +1314,48 @@ for i = 1:size(tab, 1)
         'built-in grad %d', i);
     assert(norm(Kg.fmm(1e-5, src, targ, sig) - A*sig, 'fro') < ...
         1e-3*norm(A*sig, 'fro'), 'built-in grad fmm %d', i);
+end
+
+% Native derivatives retain real/complex factors and repeated arithmetic,
+% without changing a single/double layer into a combined layer.
+native = {kernel3d.lap3d('s'), kernel3d.lap3d('d'), ...
+    kernel3d.lap3d('c',[0.7;2]), kernel3d.helm3d('s',zk), ...
+    kernel3d.helm3d('d',zk), kernel3d.helm3d('c',zk,cf), ...
+    kernel3d.helm3d('trans_rep',zk,cf)};
+for i = 1:numel(native)
+    K = native{i};
+    scaled = {2*K,2; K*(0.7+0.2i),0.7+0.2i; ...
+        -((3*K)/(1+2i))*2,-6/(1+2i)};
+    for op = {@grad,@normaltrace}
+        D = op{1}(K);
+        A = D.eval(src,targ);
+        sig = complex(randn(size(A,2),2),randn(size(A,2),2));
+        for j = 1:size(scaled,1)
+            L = scaled{j,1};  a = scaled{j,2};
+            assert(strcmp(L.name,K.name) && strcmp(L.type,K.type), ...
+                'scaled native kernel changed type (%d,%d)', i,j);
+            Ds = op{1}(L);
+            ref = a*A;
+            err = norm(Ds.eval(src,targ)-ref,'fro')/norm(ref,'fro');
+            assert(err < 1e-12, 'scaled native %s eval (%d,%d): %.2e', ...
+                func2str(op{1}),i,j,err);
+            err = norm(Ds.fmm(1e-5,src,targ,sig)-ref*sig,'fro')/norm(ref*sig,'fro');
+            assert(err < 1e-3, 'scaled native %s fmm (%d,%d): %.2e', ...
+                func2str(op{1}),i,j,err);
+        end
+    end
+end
+
+% A complex-scaled Laplace combined layer also retains derivative quadrature.
+S = slicesurfer(geometries.sphere(1,1,[],3,1),1);
+K = kernel3d.lap3d('c',[0.7;2]);
+a = -0.4+0.7i;
+for op = {@grad,@normaltrace}
+    D = op{1}(K);
+    Ds = op{1}(a*K);
+    ref = a*D.getquad(S,1e-8);
+    err = norm(Ds.getquad(S,1e-8)-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-6, 'scaled native %s quadrature: %.2e', func2str(op{1}),err);
 end
 
 % sums of radpp and radgreen kernels keep the fmm of their greens

@@ -24,6 +24,13 @@ function pot = radpp_fmm(fmmfun,p,eps,srcinfo,targinfo,sigma)
 m = p.opdims(1);  n = p.opdims(2);
 ns = size(srcinfo.r(:,:), 2);
 ndens = numel(sigma)/(n*ns);
+% complex densities as real and imaginary parts for a real Green's function
+if isreal(p.coefs) && ~isreal(sigma)
+    sigma = reshape(sigma,n*ns,ndens);
+    pot = radpp_fmm(fmmfun,p,eps,srcinfo,targinfo,[real(sigma),imag(sigma)]);
+    pot = pot(:,1:ndens) + 1i*pot(:,ndens+1:end);
+    return
+end
 sigma = reshape(sigma,n,ns,ndens);
 
 dim = p.dim;

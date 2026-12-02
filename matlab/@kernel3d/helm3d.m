@@ -81,6 +81,7 @@ switch lower(type)
     case {'s', 'single', 'slp'}
         obj.type         = 's';
         obj.kernel_order = -1;
+        obj.params.coefs = 1;
         obj.eval         = @(s,t) helm3d.kern(zk, s, t, 's');
         obj.fmm          = @(eps,src,targ,sigma) helm3d.fmm(eps, zk, src, targ, 's', sigma);
         rep_pars         = [1.0; 0.0];
@@ -91,6 +92,7 @@ switch lower(type)
     case {'d', 'double', 'dlp'}
         obj.type         = 'd';
         obj.kernel_order = 0;
+        obj.params.coefs = 1;
         obj.eval         = @(s,t) helm3d.kern(zk, s, t, 'd');
         obj.fmm          = @(eps,src,targ,sigma) helm3d.fmm(eps, zk, src, targ, 'd', sigma);
         rep_pars         = [0.0; 1.0];

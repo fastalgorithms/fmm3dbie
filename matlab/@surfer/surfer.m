@@ -156,7 +156,7 @@ classdef surfer
                 if isscalar(iptype)
                     obj.iptype = iptype*ones(npatches,1);
                 elseif(length(iptype)==npatches)
-                    obj.iptype = iptype;
+                    obj.iptype = iptype(:);
                 else
                     fprintf('Incompatible size of iptype, returning\n');
                     return;     
@@ -167,7 +167,7 @@ classdef surfer
             if isscalar(norders)
                 obj.norders = ones(npatches,1)*norders;
             elseif(length(norders) == npatches)
-                obj.norders = norders;
+                obj.norders = norders(:);
             else
                 fprintf('Incompatible size of norders, returning\n');
                 return;     

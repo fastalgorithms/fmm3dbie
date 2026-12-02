@@ -15,6 +15,10 @@ if kernel3d.radpp('summable', {f})
 end
 f.diag = fdiag;
 
+if any(strcmp(f.name, {'laplace', 'helmholtz'})) && isfield(f.params, 'coefs')
+    f.params.coefs = -f.params.coefs;
+end
+
 f.eval = @(varargin) -f.eval(varargin{:});
 
 if (isa(f.fmm, 'function_handle'))

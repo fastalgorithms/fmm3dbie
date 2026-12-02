@@ -1,6 +1,8 @@
 
 
 
+test_row_metadata();
+
 % For quads
 S = geometries.sphere(1, 2, [0;0;0]);
 
@@ -43,6 +45,8 @@ pot_ex = helm3d.kern(zk,src_info,targ_info,'s');
 fprintf('Error in iterative solver=%d\n',abs(pot-pot_ex)/abs(pot_ex));
 
 
+
+
 euls = [0,pi/2,0];
 p1 = euls(1);
 p2 = euls(2);
@@ -72,3 +76,18 @@ dat = helm3d.kern(zk,S,targ_info,'c',rep_pars);
 pot = dat*(sig.*wts);
 pot_ex = helm3d.kern(zk,src_info,targ_info,'s');
 fprintf('Error in iterative solver=%d\n',abs(pot-pot_ex)/abs(pot_ex));
+
+
+function test_row_metadata()
+% Row patch orders and types are accepted and stored as column vectors.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),[1,2]);
+[sv,~,no,~,ip] = extract_arrays(S);
+R = surfer(S.npatches,no.',sv,ip.');
+assert(isequal(R.norders,no) && isequal(R.iptype,ip), 'row patch metadata');
+kern = kernel3d('l','s');
+opts = struct('ifoversamp',false);
+ref = surfermat(S,kern,1e-8,opts);
+mat = surfermat(R,kern,1e-8,opts);
+assert(norm(mat-ref,'fro') < 1e-12*norm(ref,'fro'), 'row metadata quadrature');
+end

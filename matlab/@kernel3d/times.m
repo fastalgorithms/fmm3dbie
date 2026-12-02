@@ -175,6 +175,10 @@ if f.iszero || g == 0
     return
 end
 
+if any(strcmp(f.name, {'laplace', 'helmholtz'})) && isfield(f.params, 'coefs')
+    f.params.coefs = g * f.params.coefs;
+end
+
 if isa(f.eval, 'function_handle')
     Keval = f.eval;
     f.eval = @(varargin) g * Keval(varargin{:});

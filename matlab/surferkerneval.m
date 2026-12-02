@@ -9,13 +9,16 @@ function pot = surferkerneval(surferobj, kern, dens, targobj, eps, opts)
 %   kern      - kernel3d object or vector of kernel3d objects (one per surfer)
 %   dens      - density vector, length ncols (consistent with surferobj and kern)
 %   targobj   - target point description: surfer object, struct with field
-%               .r or numeric (3,:) array
+%               .r or numeric (3,:) array. Targets on a surfer need
+%               patch_id and uvs_targ; which surfer they are on is
+%               determined by checking if they are within
+%               max(eps*(surfer radius), 1e-10*(patch radius)) of it.
 %   eps       - quadrature tolerance
 %
 % Optional input:
 %   opts  - options structure
 %           opts.corrections = sparse correction matrix as returned by
-%                              surferkernevalmat with nonsmoothonly/corrections
+%                              surferkernevalmat with corrections=true
 %                              recomputed if empty
 %           opts.objover     = oversampling specification, one of:
 %                              []       recompute from scratch
@@ -24,6 +27,9 @@ function pot = surferkerneval(surferobj, kern, dens, targobj, eps, opts)
 %                              the precomputed oversampling info returned
 %                                by surferkernevalmat
 %           opts.usefmm      = (1) use FMM for smooth quadrature
+%           opts.ifoversamp  = (1) if 0, skip oversampling when recomputing orders
+%
+% A single kern uses one FMM for all surfers.
 %
 % Output:
 %   pot  - result of applying the operator to dens, length ntarg*opdims(1)
@@ -48,7 +54,12 @@ objover = [];
 if isfield(opts,'objover'), objover = opts.objover; end
 usefmm = 1;
 if isfield(opts,'usefmm'), usefmm = opts.usefmm; end
+ifoversamp = 1;
+if isfield(opts,'ifoversamp'), ifoversamp = opts.ifoversamp; end
 
+if ~isempty(cors) && isempty(objover)
+    error('SURFERKERNEVAL: opts.corrections was passed without opts.objover. Pass the objover returned by surferkernevalmat with the corrections.');
+end
 if isempty(cors)
     coropts = opts;
     coropts.corrections = 1;
@@ -56,14 +67,15 @@ if isempty(cors)
 end
 
 if isnumeric(targobj)
-    targinfo = targobj.r;
+    targinfo = struct('r', targobj);
 else
     targinfo = targobj;
 end
+onsurf = (isfield(targinfo,'patch_id') || isprop(targinfo,'patch_id')) && ...
+    any(targinfo.patch_id(:) > 0);
 
 
-
-nsurfers = length(surfers);
+nsurfers = numel(surfers);
 
 opdims_mat = zeros(2, nsurfers);
 lsurfer    = zeros(nsurfers, 1);
@@ -78,6 +90,12 @@ for j = 1:nsurfers
     end
 end
 
+ncols = sum(lsurfer.*opdims_mat(2,:).');
+if isvector(dens) && numel(dens) == ncols
+    dens = dens(:);
+end
+assert(ismatrix(dens) && size(dens,1) == ncols, ...
+    'SURFERKERNEVAL: dens must have %d rows', ncols);
 
 if size(dens,2) > 1
     if size(dens,2) > 10
@@ -101,7 +119,7 @@ objover_mode = false;
 surfers_over = [];
 xinterps     = [];
 
-if iscell(objover) && numel(objover) == 2 && iscell(objover{1})
+if iscell(objover) && numel(objover) == 2 && ~isnumeric(objover{1})
     % 2-element cell: {surfers_over, xinterps}
     objover_mode    = true;
     surfers_over_in = objover{1};
@@ -126,6 +144,9 @@ elseif ~isempty(objover) && ~iscell(objover)
     for j = 1:nsurfers
         objover{j} = novers_vec;
     end
+elseif iscell(objover) && isscalar(objover)
+    % One order cell: broadcast to all surfers
+    objover = repmat(objover, nsurfers, 1);
 end
 
 if ~objover_mode
@@ -139,8 +160,8 @@ if ~objover_mode
         end
         opdims_mat(:,j) = ktmp.opdims;
         if isempty(objover)
-            if ismethod(surfers{j},'oversample')
-                novers_tmp{j} = ktmp.get_overs_orders(surfers{j},targobj,eps);
+            if ismethod(surfers{j},'oversample') && ifoversamp
+                novers_tmp{j} = ktmp.get_overs_orders(surfers{j},targinfo,eps);
             else
                 novers_tmp{j} = NaN;
             end
@@ -164,15 +185,17 @@ for j = 1:nsurfers
 end
 
 nrows = ntarg * opdim1;
-ncols = icollocs(end)-1;
 
 pot = zeros(nrows, 1);
 
+% One FMM for all source surfers for a single kernel
+batch = numel(kern) == 1 && usefmm && ~isempty(kern.fmm);
+srcs = cell(1, nsurfers);
+sigs = cell(nsurfers, 1);
+
 for j = 1:nsurfers
     surferj = surfers{j};
-    if (surferj.npts < 1 || ntarg < 1)
-        continue
-    end
+    if ntarg < 1, continue, end
 
     if (numel(kern) == 1)
         ktmp = kern;
@@ -193,17 +216,27 @@ for j = 1:nsurfers
             xinterp = kron(xinterp, eye(ktmp.opdims(2)));
         else
             surferjover = surferj;
-            xinterp = eye(numel(wts));
+            xinterp = speye(ktmp.opdims(2)*surferj.npts);
         end
     end
     wtsover = repmat(surferjover.wts(:).', ktmp.opdims(2), 1);
     dens_j = wtsover(:).*(xinterp*dens_j);
-    if usefmm && ~isempty(ktmp.fmm)
+    if batch
+        srcs{j} = surferjover;
+        sigs{j} = dens_j;
+        continue
+    elseif usefmm && ~isempty(ktmp.fmm)
         pot_j = ktmp.fmm(eps,surferjover,targinfo,dens_j);
+    elseif onsurf
+        pot_j = ktmp.eval_mask(surferjover,targinfo)*dens_j;
     else
         pot_j = ktmp.eval(surferjover,targinfo)*dens_j;
     end
     pot = pot + pot_j(:);
+end
+if batch && ~isempty([srcs{:}])
+    pot = kern.fmm(eps, merge([srcs{:}]), targinfo, vertcat(sigs{:}));
+    pot = pot(:);
 end
 
 %% Add near-field correction

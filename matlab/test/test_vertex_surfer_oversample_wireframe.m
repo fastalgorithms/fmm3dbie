@@ -136,9 +136,9 @@ S = geometries.disk([1,1,1],[],[],8);
 % scramble rotations
 dstemp = ones(1,S.npatches*3);
 for i = 1:S.npatches
-    istart = 3*(i-1) + randi(3);
-dstemp(istart) = 0;
-dstemp(istart+1) = 0;
+    % two neighbouring vertices of patch i, wrapping within the patch
+    k = randi(3);
+    dstemp(3*(i-1) + [k, mod(k,3)+1]) = 0;
 end
 S = align_patches(S,dstemp,[],[],[2,3,1]);
 
@@ -166,9 +166,9 @@ S = geometries.disk([1,1,1],[],[],8,11);
 % scramble rotations
 dstemp = ones(1,S.npatches*4);
 for i = 1:S.npatches
-    istart = 4*(i-1) + randi(4);
-dstemp(istart) = 0;
-dstemp(istart+1) = 0;
+    % two neighbouring vertices of patch i, wrapping within the patch
+    k = randi(4);
+    dstemp(4*(i-1) + [k, mod(k,4)+1]) = 0;
 end
 S = align_patches(S,dstemp,[],[],[2,3,1]);
 

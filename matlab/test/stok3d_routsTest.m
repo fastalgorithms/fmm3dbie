@@ -5,6 +5,8 @@
 %
 run ../startup.m
 
+test_sparse_quad();
+
 S = geometries.sphere(1, 2, [0;0;0], 4, 1);
 tic, [srcvals,~,~,~,~,wts] = extract_arrays(S); toc;
 
@@ -79,3 +81,19 @@ tex = stoklet_t(targ);
 err = max(vecnorm(t - tex)) / max(vecnorm(tex));
 fprintf('traction Green''s identity at distance %.0e: rel err %.2e\n', d, err);
 assert(err < 1e-4, 'traction Green''s identity failed (%.3e)', err);
+
+
+function test_sparse_quad()
+% Sparse and RSC formats describe the same Stokes velocity operator.
+
+S = slicesurfer(geometries.sphere(1,1,[],4,1),1);
+eps = 1e-8;
+dpars = [1;1];
+Q = stok3d.velocity.get_quadrature_correction(S,eps,dpars);
+Qs = stok3d.velocity.get_quadrature_correction(S,eps,dpars,S,struct('format','sparse'));
+ref = conv_rsc_to_spmat(S,Q.row_ptr,Q.col_ind,Q.wnear, ...
+    kernel3d.rsc_interleave_symmetric3());
+assert(isequal(size(Qs.spmat),[3*S.npts,3*S.npts]), 'Stokes sparse quadrature size');
+assert(norm(Qs.spmat-ref,'fro') < 1e-12*norm(ref,'fro'), ...
+    'Stokes sparse quadrature differs from RSC');
+end

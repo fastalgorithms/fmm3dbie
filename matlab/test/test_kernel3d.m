@@ -41,6 +41,8 @@ failures = test_arithmetic(failures, zk, eps, src, targ, srcd, targd);
 failures = test_zeros(failures, eps, nsd, ntd, srcd, targd);
 failures = test_times(failures, eps, nsd, ntd, srcd, targd);
 failures = test_fmm_ndens(failures, eps, ns, src, targ);
+test_stok_complex();
+test_lap_complex_coefs(subtarg(srcd,1:4),subtarg(targd,1:2));
 
 nfail = numel(failures);
 if nfail > 0
@@ -50,6 +52,69 @@ end
 
 
 % =========================================================================
+
+function test_stok_complex()
+% Stokes FMMs reject complex densities and combined-layer coefficients.
+
+src = struct('r',[0,1,0.3,-0.5;0,0,0.7,-0.2;0,0.2,-0.4,0.3], ...
+    'n',repmat([0;0;1],1,4));
+targ = struct('r',[2,3;1,-1;0.5,0.7],'n',repmat([1;0;0],1,2));
+for type = {'s','d','sp','c','cp'}
+    caught = false;
+    try
+        stok3d.fmm(1e-8,src,targ,type{1},1i*ones(12,2),[1;1]);
+    catch e
+        caught = strcmp(e.identifier,'STOK3D:fmm:complex');
+    end
+    assert(caught, 'complex Stokes density was not rejected');
+end
+for type = {'c','cp'}
+    caught = false;
+    try
+        stok3d.fmm(1e-8,src,targ,type{1},ones(12,1),[1;1i]);
+    catch e
+        caught = strcmp(e.identifier,'STOK3D:fmm:complex');
+    end
+    assert(caught, 'complex Stokes coefficients were not rejected');
+end
+
+end
+
+
+function test_lap_complex_coefs(src, targ)
+% Native Laplace combined layers require real coefficients; complex
+% densities with real coefficients are supported.
+
+for type = {'c','cp','cg'}
+    caught = false;
+    try
+        kernel3d.lap3d(type{1},[1;1i]);
+    catch ME
+        caught = contains(ME.message,'coefs must be real');
+    end
+    assert(caught, 'complex Laplace constructor coefficients were not rejected (%s)', type{1});
+end
+
+sigma = [ones(size(src.r,2),1),1i*ones(size(src.r,2),1)];
+for type = {'c','combined','cp','cprime','cg'}
+    caught = false;
+    try
+        pot = lap3d.fmm(1e-10,src,targ,type{1},sigma,[1;1i]);
+    catch ME
+        caught = strcmp(ME.identifier,'LAP3D:fmm:complex');
+    end
+    assert(caught, 'complex Laplace FMM coefficients were not rejected (%s)', type{1});
+end
+for type = {'c','cp','cg'}
+    coefs = [0.7;1.3];
+    K = kernel3d.lap3d(type{1},coefs);
+    ref = K.eval(src,targ)*sigma;
+    pot = lap3d.fmm(1e-10,src,targ,type{1},sigma,coefs);
+    err = norm(pot-ref,'fro')/norm(ref,'fro');
+    assert(err < 1e-9, 'complex Laplace densities with real coefs (%s): %.2e', type{1},err);
+end
+end
+
 
 function failures = test_per_kernel(failures, zk, eps, src, targ, srcd, targd, S, targ_off)
 % FD-prime and FMM checks for all basic kernels, the laplace and
@@ -66,7 +131,8 @@ sigma_pt      = randn(size(src.r,2), 1) + 1i*randn(size(src.r,2), 1);
 sigma_stok_pt = randn(3*size(src.r,2), 1);
 sigma_em3_pt  = randn(3*size(src.r,2), 1) + 1i*randn(3*size(src.r,2), 1);
 sigma_em4_pt  = randn(4*size(src.r,2), 1) + 1i*randn(4*size(src.r,2), 1);
-% two densities for the laplace and helmholtz fmms
+% two densities for the laplace and helmholtz fmms, complex for some
+% laplace kernels to check the split into real and imaginary parts
 nsp = size(src.r,2);
 sigma_r_pt2 = randn(nsp, 2);
 sigma_pt2   = randn(nsp, 2) + 1i*randn(nsp, 2);
@@ -80,15 +146,15 @@ coefs_stok = [0.7; 1.3];
 zk_em = 2.5 + 0.1i;  alpha_em = 0.5;
 
 kernels = { ...
-  kernel3d('l','s'),              'lap s',       sigma_r,    sigma_r_pt2,  [];                          ...
+  kernel3d('l','s'),              'lap s',       sigma_r,    sigma_pt2,    [];                          ...
   kernel3d('l','d'),              'lap d',       sigma_r,    sigma_r_pt2,  [];                          ...
-  kernel3d('l','sp'),             'lap sp',      sigma_r,    sigma_r_pt,   kernel3d('l','s');            ...
+  kernel3d('l','sp'),             'lap sp',      sigma_r,    sigma_pt,     kernel3d('l','s');            ...
   kernel3d('l','dp'),             'lap dp',      sigma_r,    sigma_r_pt,   kernel3d('l','d');            ...
   kernel3d('l','c',coefs_lap),    'lap c',       sigma_r,    sigma_r_pt,   [];                          ...
   kernel3d('l','cp',coefs_lap),   'lap cp',      sigma_r,    sigma_r_pt,   kernel3d('l','c',coefs_lap);  ...
   kernel3d('l','sg'),             'lap sg',      sigma_r,    sigma_r_pt2,  [];                          ...
   kernel3d('l','dg'),             'lap dg',      sigma_r,    sigma_r_pt2,  [];                          ...
-  kernel3d('l','cg',coefs_lap),   'lap cg',      sigma_r,    sigma_r_pt2,  [];                          ...
+  kernel3d('l','cg',coefs_lap),   'lap cg',      sigma_r,    sigma_pt2,    [];                          ...
   kernel3d('h','s',zk),           'helm s',      sigma_s,    sigma_pt2,    [];                          ...
   kernel3d('h','d',zk),           'helm d',      sigma_s,    sigma_pt2,    [];                          ...
   kernel3d('h','sp',zk),          'helm sp',     sigma_s,    sigma_pt,     kernel3d('h','s',zk);         ...
@@ -405,6 +471,18 @@ for k = 1:size(kernels, 1)
     if ~isequal(size(P), size(ref)), err = inf; end
     failures = report(failures, label, 'fmm, 2 densities', err, 1e-10);
 end
+
+% Numeric targets are normalized before calling zero blocks in a composite.
+s = subtarg(src,1:5);
+t = subtarg(targ,1:3);
+z = kernel3d.zeros;
+K = kernel3d.interleave([Kl,z;z,Kl]);
+sig = randn(2*size(s.r,2),2);
+ref = K.fmm(eps,s,t,sig);
+pot = K.fmm(eps,s,t.r,sig);
+err = norm(pot-ref,'fro')/max(norm(ref,'fro'),1);
+if ~isequal(size(pot),size(ref)), err = inf; end
+failures = report(failures, 'interleave zeros', 'numeric targets', err, 1e-12);
 
 end
 

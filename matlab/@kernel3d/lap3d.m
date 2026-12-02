@@ -25,6 +25,7 @@ switch lower(type)
     case {'s', 'single', 'slp'}
         obj.type = 's';
         obj.kernel_order = -1;
+        obj.params.coefs = 1;
 
         obj.eval = @(s,t) lap3d.kern(s, t, 's');
 
@@ -38,6 +39,7 @@ switch lower(type)
     case {'d', 'double', 'dlp'}
         obj.type = 'd';
         obj.kernel_order = 0;
+        obj.params.coefs = 1;
 
         obj.eval = @(s,t) lap3d.kern(s, t, 'd');
 
@@ -133,6 +135,7 @@ switch lower(type)
 
     case {'cg', 'cgrad'}
         if nargin < 2 || isempty(coefs), coefs = [1; 1]; end
+        assert(isreal(coefs), 'KERNEL3D.LAP3D: coefs must be real for combined field.');
         obj = grad_kernel('cgrad', 'cg', coefs(:));
 
     otherwise

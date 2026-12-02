@@ -21,6 +21,14 @@ function U = fmm(eps, src, targ, type, sigma, coefs)
 %   U    - potential (3*nt x ndens), ordered point by point
 %          (u1,u2,u3 at target 1, then target 2, ...)
 
+if ~isreal(sigma)
+    error('STOK3D:fmm:complex', 'STOK3D.FMM requires real densities.');
+end
+if nargin > 5 && any(strcmpi(type, {'c', 'combined', 'cp', 'cprime', 'ctrac'})) && ...
+        ~isreal(coefs)
+    error('STOK3D:fmm:complex', 'STOK3D.FMM requires real combined-layer coefficients.');
+end
+
 ns = size(src.r, 2);
 ndens = numel(sigma)/(3*ns);
 if ndens > 1
