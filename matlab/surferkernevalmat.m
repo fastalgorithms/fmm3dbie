@@ -18,6 +18,10 @@ function [sysmat,objover] = surferkernevalmat(surferobj,kern, targobj, eps,opts)
 %   opts  - options structure
 %           opts.nonsmoothonly = (false) return only near-field entries as sparse
 %           opts.corrections   = (false) return corrections to smooth rule as sparse
+%           opts.adaptive_correction = (true) if false, skip the near-field
+%                                quadrature and identity terms
+%           opts.forcesmooth   = (false) smooth rule only, without identity
+%                                terms; overrides adaptive_correction
 %           opts.ifoversamp    = (1) if 0, skip oversampling
 %           opts.objover       = ([]) custom oversampling orders: a vector,
 %                                or a cell per source surfer
@@ -61,6 +65,7 @@ if isfield(opts,'corrections'), corrections = opts.corrections; end
 if corrections, nonsmoothonly = true; end
 adaptive_correction = true;
 if isfield(opts,'adaptive_correction'), adaptive_correction = opts.adaptive_correction; end
+if isfield(opts,'forcesmooth') && opts.forcesmooth, adaptive_correction = false; end
 ifoversamp = 1;
 if isfield(opts,'ifoversamp'), ifoversamp = opts.ifoversamp; end
 ifreturnovers = 1;
@@ -224,7 +229,7 @@ for j = 1:nsurfers
 
     % identity term D(x)*sigma(x) at on-surface targets, as in surfermat,
     % with sigma interpolated to x
-    if onsurfj && isa(ktmp.diag, 'function_handle')
+    if adaptive_correction && onsurfj && isa(ktmp.diag, 'function_handle')
         m = opdims(1); n = opdims(2);
         on = find(targinfoj.patch_id(:) > 0);
         Dp = permute(reshape(ktmp.diag(targinfoj), m, ntarg, n), [1 3 2]);

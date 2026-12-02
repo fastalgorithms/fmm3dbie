@@ -107,6 +107,9 @@ check_close(surferkernevalmat(S1,kd,S1,eps,opts),ref,1e-8,'diag, surfer target')
 t1 = struct('r',S1.r,'n',S1.n,'du',S1.du,'dv',S1.dv, ...
     'patch_id',S1.patch_id,'uvs_targ',S1.uvs_targ);
 check_close(surferkernevalmat(S1,kd,t1,eps,opts),ref,1e-8,'diag, struct target');
+% forcesmooth gives the smooth rule alone, without the identity term
+fs = struct('forcesmooth',true,'ifoversamp',false);
+check_close(surferkernevalmat(S1,kd,S1,eps,fs),surfermat(S1,kd,eps,fs),1e-12,'forcesmooth');
 % patch ids that do not line up with any source give a warning
 w = warning('error','SURFERKERNEVALMAT:patchid');
 caught = false;
