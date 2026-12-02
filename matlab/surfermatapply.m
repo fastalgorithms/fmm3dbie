@@ -60,6 +60,9 @@ if isfield(opts,'l2scale'), l2scale = opts.l2scale; end
 ifoversamp = 1;
 if isfield(opts,'ifoversamp'), ifoversamp = opts.ifoversamp; end
 
+if ~isempty(cors) && isempty(objover)
+    error('SURFERMATAPPLY: cors was passed without objover. Pass the objover returned by surfermat with cors.');
+end
 if isempty(cors)
     coropts = opts;
     coropts.corrections = 1;
@@ -90,8 +93,7 @@ objover_mode = false;
 surfers_over = [];
 xinterps     = [];
 
-if iscell(objover) && numel(objover) == 2 && ...
-        (iscell(objover{1}) || isa(objover{1}, 'surfer'))
+if iscell(objover) && numel(objover) == 2 && ~isnumeric(objover{1})
     % 2-element cell: {surfers_over, xinterps}
     objover_mode = true;
     surfers_over_in = objover{1};
@@ -232,7 +234,7 @@ end
 
 % One FMM for all pairs for a single kernel, if each source surfer is
 % oversampled the same way for all targets
-batch = numel(kern) == 1 && usefmm && ~isempty(kern.fmm) && all(lsurfer > 0);
+batch = numel(kern) == 1 && usefmm && ~isempty(kern.fmm);
 for j = 1:nsurfers
     for i = 2:nsurfers
         batch = batch && isequaln(ovkey(i,j), ovkey(1,j));
@@ -256,9 +258,6 @@ for i = 1:nsurfers
     surferi = surfers{i};
     for j = 1:nsurfers
         surferj = surfers{j};
-        if (surferi.npts < 1 || surferj.npts < 1)
-            continue
-        end
 
         if (numel(kern) == 1)
             ktmp = kern;
@@ -268,7 +267,7 @@ for i = 1:nsurfers
 
         surferi_targ = []; surferi_targ.r = surferi.r(:,:);
         for field = ktmp.targ_fields(:).'
-            surferi_targ.(field{1}) = slice_field(surferi.(field{1}), 1:surferi.npts);
+            surferi_targ.(field{1}) = slice_field(surferi.(field{1}), 1:surferi.npts, surferi.npts);
         end
 
         if i==j
@@ -292,7 +291,7 @@ for i = 1:nsurfers
                     src_inds = surferjover.ixyzs(p):(surferjover.ixyzs(p+1)-1);
                     srcp = []; srcp.r = surferjover.r(:,src_inds);
                     for field = ktmp.src_fields(:).'
-                        srcp.(field{1}) = slice_field(surferjover.(field{1}), src_inds);
+                        srcp.(field{1}) = slice_field(surferjover.(field{1}), src_inds, surferjover.npts);
                     end
                     col_inds = (1:ktmp.opdims(2)).' + ktmp.opdims(2)*(src_inds-1);
                     col_inds = col_inds(:);
@@ -303,7 +302,7 @@ for i = 1:nsurfers
                     row_inds_self  = row_inds_self(:);
                     targp_self = []; targp_self.r = surferi_targ.r(:,targ_inds_self);
                     for field = ktmp.targ_fields(:).'
-                        targp_self.(field{1}) = slice_field(surferi_targ.(field{1}), targ_inds_self);
+                        targp_self.(field{1}) = slice_field(surferi_targ.(field{1}), targ_inds_self, surferi_targ.npts);
                     end
                     pot_ij(row_inds_self,:) = pot_ij(row_inds_self,:) + ktmp.eval_mask(srcp,targp_self)*dens_p;
     
@@ -311,7 +310,7 @@ for i = 1:nsurfers
                     if ~isempty(off_targ_inds)
                         targp_off = []; targp_off.r = surferi_targ.r(:,off_targ_inds);
                         for field = ktmp.targ_fields(:).'
-                            targp_off.(field{1}) = slice_field(surferi_targ.(field{1}), off_targ_inds);
+                            targp_off.(field{1}) = slice_field(surferi_targ.(field{1}), off_targ_inds, surferi_targ.npts);
                         end
                         row_inds_off = (1:ktmp.opdims(1)).' + ktmp.opdims(1)*(off_targ_inds-1);
                         row_inds_off = row_inds_off(:);
@@ -348,11 +347,14 @@ wtsover = repmat(sover.wts(:).', nd, 1);
 sig = wtsover(:).*(xinterp*dens);
 end
 
-function v = slice_field(A, idx)
-% Slice a per-point field by point index, tolerating either orientation
-if isvector(A) && iscolumn(A)
-    v = A(idx).';
-else
+function v = slice_field(A, idx, npts)
+% Slice a per-point field stored as (k, npts) or (npts, k); returns (k, numel(idx))
+if ~ismatrix(A), A = A(:,:); end
+if size(A, 2) == npts
     v = A(:, idx);
+elseif size(A, 1) == npts
+    v = A(idx, :).';
+else
+    error('SLICE_FIELD: no dimension of A matches npts');
 end
 end

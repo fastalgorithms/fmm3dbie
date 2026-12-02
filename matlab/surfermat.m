@@ -1,7 +1,7 @@
-function [sysmat,objover,rfac] = surfermat(surferobj,kern,eps,opts)
+function [sysmat,objover] = surfermat(surferobj,kern,eps,opts)
 %SURFERMAT build matrix for given kernel and surfer description of boundary.
 %
-% Syntax: [sysmat, objover, rfac] = surfermat(surferobj, kern, eps, opts)
+% Syntax: [sysmat, objover] = surfermat(surferobj, kern, eps, opts)
 %
 % Input:
 %   surferobj - array of surfer objects describing boundary
@@ -17,7 +17,12 @@ function [sysmat,objover,rfac] = surfermat(surferobj,kern,eps,opts)
 %           opts.l2scale        = (false) scale rows by sqrt(wts), cols by 1/sqrt(wts)
 %           opts.unif_nover     = (0) if nonzero, enforce uniform oversampling order
 %           opts.ifoversamp     = (1) if 0, skip oversampling
+%           opts.selfquad       = (true) if false, skip the self quadrature
+%                                 and identity terms of the diagonal blocks
 %           opts.forcesmooth    = (false) smooth rule only, without identity terms
+%           opts.objover        = ([]) custom oversampling orders: a vector,
+%                                 a cell per source surfer, or an
+%                                 nsurfers x nsurfers cell
 %           opts.ifreturnovers  = (1) if 1, objover holds precomputed
 %                                 oversampled surfers, otherwise just the
 %                                 oversampling orders
@@ -26,8 +31,6 @@ function [sysmat,objover,rfac] = surfermat(surferobj,kern,eps,opts)
 %   sysmat - system matrix (dense, or sparse if nonsmoothonly/corrections)
 %   objover - oversampling info, shaped by opts.ifreturnovers, suitable
 %             for passing straight into surfermatapply
-%   rfac   - cell(nsurfers,nsurfers) of rfac scalars from getquad
-%            NaN for blocks where getquad is not called or does not store rfac
 %
 % Author: Tristan Goodwill
 
@@ -87,23 +90,42 @@ end
 novers       = cell(nsurfers, nsurfers);
 surfers_over = cell(nsurfers, nsurfers);
 xinterps     = cell(nsurfers, nsurfers);
-rfac         = cell(nsurfers, nsurfers);
-for i=1:nsurfers
-    for j=1:nsurfers
-        if numel(kern) == 1
-            ktmp = kern;
-        else
-            ktmp = kern(i,j);
+objover_in = [];
+if isfield(opts,'objover'), objover_in = opts.objover; end
+if iscell(objover_in) && numel(objover_in) == 2 && ~isnumeric(objover_in{1})
+    % precomputed oversampled surfers: use their orders
+    so = objover_in{1};
+    if ~iscell(so), so = num2cell(so); end
+    objover_in = cellfun(@(s) s.norders(:), so, 'UniformOutput', false);
+end
+if ~isempty(objover_in)
+    % supplied orders, broadcast to nsurfers x nsurfers
+    if ~iscell(objover_in)
+        novers(:) = {objover_in(:)};
+    elseif isscalar(objover_in)
+        novers(:) = objover_in;
+    elseif isvector(objover_in) && numel(objover_in) == nsurfers
+        novers = repmat(reshape(objover_in,1,nsurfers), nsurfers, 1);
+    else
+        novers = objover_in;
+    end
+else
+    for i=1:nsurfers
+        for j=1:nsurfers
+            if numel(kern) == 1
+                ktmp = kern;
+            else
+                ktmp = kern(i,j);
+            end
+            if ismethod(surfers{j},'oversample') && ifoversamp
+                novers{i,j} = ktmp.get_overs_orders(surfers{j},surfers{i},eps);
+            else
+                novers{i,j} = NaN;
+            end
         end
-        if ismethod(surfers{j},'oversample') && ifoversamp
-            novers{i,j} = ktmp.get_overs_orders(surfers{j},surfers{i},eps);
-        else
-            novers{i,j} = NaN;
-        end
-        rfac{i,j} = NaN;
     end
 end
-if unif_nover
+if unif_nover && isempty(objover_in)
     for j=1:nsurfers
         noversj = cell2mat(novers(:,j).');
         noversj = repmat(max(noversj,[],2),1,nsurfers);
@@ -167,10 +189,6 @@ for i = 1:nsurfers
     surferi = surfers{i};
     for j = 1:nsurfers
         surferj = surfers{j};
-        if (surferi.npts < 1 || surferj.npts<1)
-            sysmat_tmp = [];
-            break
-        end
 
         if (numel(kern) == 1)
             ktmp = kern;
@@ -275,7 +293,7 @@ for i = 1:nsurfers
             end
         end
 
-        if ~forcesmooth && isempty(sysmat_tmp) && i == j && isa(ktmp.diag, 'function_handle')
+        if selfquad && isempty(sysmat_tmp) && i == j && isa(ktmp.diag, 'function_handle')
             % no quadrature was built, but the identity term is still needed
             sysmat_tmp = sparse(opdims(1)*surferi.npts, opdims(2)*surferj.npts);
         end
@@ -290,7 +308,7 @@ for i = 1:nsurfers
         end
 
         % identity/self ("delta") term
-        if ~forcesmooth && i == j && isa(ktmp.diag, 'function_handle')
+        if selfquad && i == j && isa(ktmp.diag, 'function_handle')
             Dvals = ktmp.diag(diag_ptinfo(surferi));
             sysmat_tmp = add_delta_block(sysmat_tmp, Dvals, opdims(1), opdims(2));
         end
@@ -339,6 +357,7 @@ M = M + sparse(rows, cols, Dp(:), size(M,1), size(M,2));
 end
 
 function v = slice_field(A, idx, npts)
+if ~ismatrix(A), A = A(:,:); end
 if size(A, 2) == npts
     v = A(:, idx);
 elseif size(A, 1) == npts

@@ -9,7 +9,10 @@ function pot = surferkerneval(surferobj, kern, dens, targobj, eps, opts)
 %   kern      - kernel3d object or vector of kernel3d objects (one per surfer)
 %   dens      - density vector, length ncols (consistent with surferobj and kern)
 %   targobj   - target point description: surfer object, struct with field
-%               .r or numeric (3,:) array
+%               .r or numeric (3,:) array. Targets on a surfer need
+%               patch_id and uvs_targ; which surfer they are on is
+%               determined by checking if they are within
+%               max(eps*(surfer radius), 1e-10*(patch radius)) of it.
 %   eps       - quadrature tolerance
 %
 % Optional input:
@@ -54,6 +57,9 @@ if isfield(opts,'usefmm'), usefmm = opts.usefmm; end
 ifoversamp = 1;
 if isfield(opts,'ifoversamp'), ifoversamp = opts.ifoversamp; end
 
+if ~isempty(cors) && isempty(objover)
+    error('SURFERKERNEVAL: opts.corrections was passed without opts.objover. Pass the objover returned by surferkernevalmat with the corrections.');
+end
 if isempty(cors)
     coropts = opts;
     coropts.corrections = 1;
@@ -113,7 +119,7 @@ objover_mode = false;
 surfers_over = [];
 xinterps     = [];
 
-if iscell(objover) && numel(objover) == 2 && iscell(objover{1})
+if iscell(objover) && numel(objover) == 2 && ~isnumeric(objover{1})
     % 2-element cell: {surfers_over, xinterps}
     objover_mode    = true;
     surfers_over_in = objover{1};
@@ -189,9 +195,7 @@ sigs = cell(nsurfers, 1);
 
 for j = 1:nsurfers
     surferj = surfers{j};
-    if (surferj.npts < 1 || ntarg < 1)
-        continue
-    end
+    if ntarg < 1, continue, end
 
     if (numel(kern) == 1)
         ktmp = kern;

@@ -8,12 +8,11 @@ ctr2 = [3;0;0];
 S1 = geometries.ellipsoid([1,1,1.5],3*[1,1,1],ctr1,6);
 S2 = geometries.ellipsoid([1,1.5,1],3*[1,1,1],ctr2,6);
 
-zk = 0.1;
 kerns(2,2) = kernel3d();
-kerns(1,1) = kernel3d('l','c',[1,1]) + kernel3d.eye();
+kerns(1,1) = kernel3d('l','c',[1,1]) + kernel3d.eye(0.5);
 kerns(1,2) = kernel3d('l','s');
 kerns(2,1) = kernel3d('l','cp',[1,1]);
-kerns(2,2) = kernel3d('l','sp') - kernel3d.eye();
+kerns(2,2) = kernel3d('l','sp') - kernel3d.eye(0.5);
 
 eps = 1e-10;
 srfrs = [S1,S2];

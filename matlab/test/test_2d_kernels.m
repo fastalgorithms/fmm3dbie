@@ -35,20 +35,38 @@ S = geometries.disk([], [], [1,1,1], norder);
 th = linspace(0, 2*pi, 41); th = th(1:end-1);
 tbd = []; tbd.r = [cos(th); sin(th); zeros(size(th))];
 tbd.n = [cos(th); sin(th); zeros(size(th))];
-tbd = add_patch_ids(S, tbd);
+tbd = add_patch_ids(S, tbd, 'boundary');
 end
 
 function t = vol_targets(S)
 % a few on-surface targets inside the unit disk
 [r, th] = ndgrid([0.05 0.3 0.55 0.8], [0.3 2.4 4.4]);
 t = []; t.r = [r(:).'.*cos(th(:).'); r(:).'.*sin(th(:).'); 0*r(:).'];
-t = add_patch_ids(S, t);
+t = add_patch_ids(S, t, 'volume');
 end
 
-function t = add_patch_ids(S, t)
-% on-surface patch ids and uvs for boundary targets
+function t = add_patch_ids(S, t, type)
+% on-surface patch ids and uvs for targets in the volume or on the
+% boundary curve. Boundary target uvs are rounded onto the patch edge.
 [~, pid, uvs, ~, flags] = get_closest_pts(S, t);
 assert(all(flags == 0), 'closest point search failed');
+switch type
+    case 'volume'
+    case 'boundary'
+        for i = 1:size(uvs,2)
+            uv = uvs(:,i);
+            if S.iptype(pid(i)) == 1
+                % triangle edges: u = 0, v = 0, u + v = 1
+                [~, k] = min([uv; 1 - sum(uv)]);
+                if k <= 2, uv(k) = 0; else, uv = uv/sum(uv); end
+            else
+                % quad edges: u = +-1, v = +-1
+                [~, k] = max(abs(uv));
+                uv(k) = sign(uv(k));
+            end
+            uvs(:,i) = uv;
+        end
+end
 t.patch_id = pid(:);
 t.uvs_targ = uvs;
 end
@@ -284,11 +302,12 @@ for iz = 1:numel(zks)
     ex = 2*(ax.*lapux + ay.*lapuy) + (axx + ayy - b0*al).*lapu ...
         - (1-nu)*(axx.*uyy - 2*axy.*uxy + ayy.*uxx) - (c0*al + be).*u;
 
-    % flex_varalpha kernel contains its identity term
+    % flex_varalpha kernel contains its identity term alpha*f, which
+    % surferkerneval adds at on-surface targets
     K = kernel3d('flex2d', 'flex_varalpha', zk, nu, @plate_pfun);
     assert(isequal(K.diag(tv), al), 'flex2d flex_varalpha: diag is not alpha');
     val = surferkerneval(S, K, f, tv, eps);
-    check(['flex2d flex_varalpha (v2v), zk = ' mat2str(zk)], val, ex, tol);
+    check(['flex2d flex_varalpha (v2v), zk = ' mat2str(zk)], val, ex + al.*density(x, y), tol);
 end
 
 end
@@ -572,8 +591,8 @@ t3.n  = [x; y; 0*x]/rad;      t2.n  = reshape([x; y]/rad, 2, k, nch);
 t3.d  = [-y; x; 0*x];         t2.d  = reshape([-y; x], 2, k, nch);
 t3.d2 = [-x; -y; 0*x];        t2.d2 = reshape([-x; -y], 2, k, nch);
 if rad <= 1
-    t3 = add_patch_ids(S, t3);
-    t2 = add_patch_ids(S, t2);
+    t3 = add_patch_ids(S, t3, 'boundary');
+    t2 = add_patch_ids(S, t2, 'boundary');
 end
 end
 

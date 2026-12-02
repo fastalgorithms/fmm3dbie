@@ -35,7 +35,6 @@ nrhs = size(src.r,2);
 
 rhs = zeros(size(Smat,1),nrhs);
 inds1 = surferids(srfrs,1);
-inds2 = surferids(srfrs,2);
 rhs(inds1,:)          = -rhskerns(1).eval(src,S1);
 rhs(S1.npts+1:end,:)  = -rhskerns(2).eval(src,S2);
 

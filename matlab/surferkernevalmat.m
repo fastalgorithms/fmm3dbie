@@ -1,14 +1,17 @@
-function [sysmat,objover,rfac] = surferkernevalmat(surferobj,kern, targobj, eps,opts)
+function [sysmat,objover] = surferkernevalmat(surferobj,kern, targobj, eps,opts)
 %SURFERKERNEVALMAT build evaluation matrix for given kernel, surfer
 % description of boundary, and off-surface target points.
 %
-% Syntax: [sysmat, objover, rfac] = surferkernevalmat(surferobj, kern, targobj, eps, opts)
+% Syntax: [sysmat, objover] = surferkernevalmat(surferobj, kern, targobj, eps, opts)
 %
 % Input:
 %   surferobj - array of surfer objects describing boundary
 %   kern      - kernel3d object or vector of kernel3d objects (one per surfer)
 %   targobj   - target point description: surfer object, struct with field
-%               .r or numeric (3,:) array
+%               .r or numeric (3,:) array. Targets on a surfer need
+%               patch_id and uvs_targ; which surfer they are on is
+%               determined by checking if they are within
+%               max(eps*(surfer radius), 1e-10*(patch radius)) of it.
 %   eps       - quadrature tolerance
 %
 % Optional input:
@@ -16,6 +19,8 @@ function [sysmat,objover,rfac] = surferkernevalmat(surferobj,kern, targobj, eps,
 %           opts.nonsmoothonly = (false) return only near-field entries as sparse
 %           opts.corrections   = (false) return corrections to smooth rule as sparse
 %           opts.ifoversamp    = (1) if 0, skip oversampling
+%           opts.objover       = ([]) custom oversampling orders: a vector,
+%                                or a cell per source surfer
 %           opts.ifreturnovers = (1) if 1, objover holds precomputed
 %                                oversampled surfers, otherwise just the
 %                                oversampling orders
@@ -24,8 +29,6 @@ function [sysmat,objover,rfac] = surferkernevalmat(surferobj,kern, targobj, eps,
 %   sysmat - evaluation matrix (dense, or sparse if nonsmoothonly/corrections)
 %   objover - oversampling info, shaped by opts.ifreturnovers, suitable
 %             for passing straight into surferkerneval
-%   rfac   - cell(nsurfers,1) of rfac scalars from getquad
-%            NaN for blocks where getquad is not called or does not store rfac
 %
 % Author: Tristan Goodwill
 
@@ -36,7 +39,7 @@ else
 end
 
 if ~isa(kern,'kernel3d')
-        error('SURFEREVALMAT: second input kern not of supported type');
+        error('SURFERKERNEVALMAT: second input kern not of supported type');
 end
 
 if nargin < 5, opts = []; end
@@ -72,23 +75,37 @@ lsurfer    = zeros(nsurfers,1);
 novers       = cell(nsurfers, 1);
 surfers_over = cell(nsurfers, 1);
 xinterps     = cell(nsurfers, 1);
-rfac         = cell(nsurfers, 1);
+objover_in = [];
+if isfield(opts,'objover'), objover_in = opts.objover; end
+if iscell(objover_in) && numel(objover_in) == 2 && ~isnumeric(objover_in{1})
+    % precomputed oversampled surfers: use their orders
+    so = objover_in{1};
+    if ~iscell(so), so = num2cell(so); end
+    objover_in = cellfun(@(s) s.norders(:), so(:), 'UniformOutput', false);
+end
+if ~iscell(objover_in) && ~isempty(objover_in)
+    objover_in = {objover_in(:)};
+end
+if isscalar(objover_in)
+    objover_in = repmat(objover_in, nsurfers, 1);
+end
 
 for j=1:nsurfers
     lsurfer(j) = surfers{j}.npts;
 
-    if (size(kern) == 1)
+    if numel(kern) == 1
         ktmp = kern;
     else
         ktmp = kern(j);
     end
     opdims_mat(:,j) = ktmp.opdims;
-    if ismethod(surfers{j},'oversample') && ifoversamp
+    if ~isempty(objover_in)
+        novers{j} = objover_in{j};
+    elseif ismethod(surfers{j},'oversample') && ifoversamp
         novers{j} = ktmp.get_overs_orders(surfers{j},targinfo,eps);
     else
         novers{j} = NaN;
     end
-    rfac{j} = NaN;
 end
 if ~ifoversamp
     for j = 1:nsurfers
@@ -96,14 +113,9 @@ if ~ifoversamp
     end
 end
 
-% Assert that opdims(1) is constant across all source blocks and that
-% opdims(2) is consistent for each target block.
+% All source blocks write to the same target rows, so opdims(1) must agree.
 assert(all(opdims_mat(1,:) == opdims_mat(1,1)), ...
-    'SURFEREVALMAT: opdims(1) is not constant across all source blocks');
-for j = 1:nsurfers
-    assert(opdims_mat(2,j) == opdims_mat(2,j), ...
-        'SURFEREVALMAT: opdims(2) is not consistent for block-column %d', j);
-end
+    'SURFERKERNEVALMAT: opdims(1) is not constant across all source blocks');
 
 ntarg   = size(targinfo.r(:,:), 2);
 opdim1  = opdims_mat(1,1);
@@ -128,18 +140,14 @@ end
 
 %% Now build quadratures
 
+matched = false(ntarg,1);   % on-surface targets that lie on some source
 for j = 1:nsurfers
     surferj = surfers{j};
-    if (surferj.npts < 1 || ntarg < 1)
-        sysmat_tmp = [];
-        continue
-    end
+    if ntarg < 1, continue, end
 
     opdims = opdims_mat(:,j);
-    wts = repmat(surferj.wts(:).', opdims(2), 1);
-    wts = wts(:).';
 
-    if (size(kern) == 1)
+    if numel(kern) == 1
         ktmp = kern;
     else
         ktmp = kern(j);
@@ -147,28 +155,32 @@ for j = 1:nsurfers
 
     targinfoj = targinfo;
     onsurfj = onsurf;
-    if onsurf && (isa(targinfo,'surfer') || nsurfers > 1) && ...
-            ~isequal(targinfo,surferj)
+    if onsurf && ~isequal(targinfo,surferj)
+        % keep patch_id/uvs_targ only for targets that lie on surferj there
         if isa(targinfo,'surfer')
-            targinfoj = struct('r',targinfo.r,'n',targinfo.n, ...
-                'du',targinfo.du,'dv',targinfo.dv);
-            for field = ktmp.targ_fields(:).'
-                targinfoj.(field{1}) = targinfo.(field{1});
+            targinfoj = struct('r', targinfo.r(:,:));
+            fields = ktmp.targ_fields;
+            if isempty(fields), fields = {}; end
+            for f = union({'n','du','dv'}, fields(:).')
+                targinfoj.(f{1}) = targinfo.(f{1});
             end
         end
-        % Patch IDs and coordinates must refer to the current source.
-        [xyz,pid,uv,dists,flags] = get_closest_pts(surferj, ...
-            struct('r',targinfoj.r(:,:)), ...
-            struct('tol',1e-13));
-        rscale = max(abs([xyz;targinfoj.r(:,:)]),[],1).';
-        valid = flags(:) == 0 & pid(:) > 0;
-        rscale(valid) = max(rscale(valid),surferj.rads(pid(valid)));
-        on = valid & dists(:) <= 2^-44*rscale;
+        pin = targinfo.patch_id(:);
         targinfoj.patch_id = -ones(ntarg,1);
-        targinfoj.patch_id(on) = pid(on);
-        targinfoj.uvs_targ = uv;
-        onsurfj = any(on);
+        targinfoj.uvs_targ = targinfo.uvs_targ(:,:);
+        cand = find(pin > 0 & pin <= surferj.npatches);
+        if ~isempty(cand)
+            xi = interpolate_data(surferj, surferj.r(:,:), pin(cand), ...
+                targinfoj.uvs_targ(:,cand));
+            rt = targinfoj.r(:,:);   % (2,nt) for targets in the plane
+            rsurf = norm(max(surferj.r(:,:),[],2) - min(surferj.r(:,:),[],2))/2;
+            on = vecnorm(xi(1:size(rt,1),:) - rt(:,cand)).' <= ...
+                max(eps*rsurf, 1e-10*surferj.rads(pin(cand)));
+            targinfoj.patch_id(cand(on)) = pin(cand(on));
+        end
+        onsurfj = any(targinfoj.patch_id > 0);
     end
+    if onsurfj, matched = matched | targinfoj.patch_id(:) > 0; end
 
     noversj = novers{j};
     if ismethod(surferj,'oversample') && ~any(isnan(noversj))
@@ -185,6 +197,7 @@ for j = 1:nsurfers
     wtsover = repmat(surferjover.wts(:).', opdims(2), 1);
     wtsover = wtsover(:).';
 
+    sysmat_tmp = [];
     if (~nonsmoothonly)
         if onsurfj
             sysmat_tmp = (ktmp.eval_mask(surferjover,targinfoj).*wtsover)*xinterp;
@@ -209,20 +222,39 @@ for j = 1:nsurfers
         end
     end
 
+    % identity term D(x)*sigma(x) at on-surface targets, as in surfermat,
+    % with sigma interpolated to x
+    if onsurfj && isa(ktmp.diag, 'function_handle')
+        m = opdims(1); n = opdims(2);
+        on = find(targinfoj.patch_id(:) > 0);
+        Dp = permute(reshape(ktmp.diag(targinfoj), m, ntarg, n), [1 3 2]);
+        [A, B, P] = ndgrid(1:m, 1:n, 1:numel(on));
+        Dblk = sparse((on(P(:))-1)*m + A(:), (P(:)-1)*n + B(:), ...
+            reshape(Dp(:,:,on), [], 1), m*ntarg, n*numel(on));
+        M = interpolate_data(surferj, [], targinfoj.patch_id(on), ...
+            targinfoj.uvs_targ(:,on));
+        if isempty(sysmat_tmp), sysmat_tmp = sparse(nrows, n*surferj.npts); end
+        sysmat_tmp = sysmat_tmp + Dblk*kron(M, speye(n));
+    end
+
     if (~nonsmoothonly)
         icolinds = icollocs(j):(icollocs(j+1)-1);
         sysmat(1:nrows,icolinds) = sysmat_tmp;
-    else
-        if adaptive_correction && ~isempty(ktmp.getquad)
-            [isys,jsys,vsys] = find(sysmat_tmp);
-            isysmat = [isysmat;isys];
-            jsysmat = [jsysmat;jsys+icollocs(j)-1];
-            vsysmat = [vsysmat;vsys];
-        end
+    elseif ~isempty(sysmat_tmp)
+        [isys,jsys,vsys] = find(sysmat_tmp);
+        isysmat = [isysmat;isys];
+        jsysmat = [jsysmat;jsys+icollocs(j)-1];
+        vsysmat = [vsysmat;vsys];
     end
 
 end
 
+
+if onsurf && any(targinfo.patch_id(:) > 0 & ~matched)
+    warning('SURFERKERNEVALMAT:patchid', ['%d targets have patch_id > 0 but do ' ...
+        'not lie on any source surfer at (patch_id, uvs_targ); they are ' ...
+        'treated as off-surface.'], nnz(targinfo.patch_id(:) > 0 & ~matched));
+end
 
 if (nonsmoothonly)
     sysmat = sparse(isysmat,jsysmat,vsysmat,nrows,ncols);
@@ -234,3 +266,4 @@ else
     objover = novers;
 end
 end
+

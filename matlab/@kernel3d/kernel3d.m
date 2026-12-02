@@ -1,76 +1,72 @@
 classdef kernel3d
-%KERNEL3D   Class describing an integral kernel in 3D, usually
-% related to the solution of a PDE on a surface.
+%KERNEL3D   Integral operator kernel on surfers.
 %
-%   K = KERNEL3D(NAME, TYPE) constructs a kernel of the specified name
-%   and type. The currently supported kernel names and types are:
+%   A kernel3d object describes one integral operator: its kernel
+%   values, near-singular quadrature, FMM, and an optional identity
+%   term. A matrix of kernel3d objects describes a block system, with
+%   K(i,j) acting from surfer j to surfer i.
 %
-%      NAME                              TYPE
-%      ----                              ----
-%      'laplace'   ('lap', 'l')          's', 'd', 'sp', 'dp', 'c', 'cp'
-%      'helmholtz' ('helm', 'h')         's', 'd', 'sp', 'dprime', 'c', 'cprime',
-%                                        's_diff', 'd_diff', 'sp_diff', 'dp_diff',
-%                                        'c_diff', 'cp_diff',
-%                                        'trans_sys' ([2x2], single zk),
-%                                        'trans_sys_diff' ([2x2], two zks),
-%                                        'trans_rep' ([1x2]),
-%                                        's2trans', 'd2trans', 'c2trans',
-%                                        's2trans_diff', 'd2trans_diff', 'c2trans_diff'
-%      'maxwell'   ('em3d', 'em')        'nrccie-bc', 'nrccie-eval'
-%      'stokes'    ('stok3d', 'stok')    's', 'd', 'c'
-%      'beltrami'  ('belpde', 'bel')     'klb', 'rlb', 'khb', 'rhb'
-%      kernel3d(@green, type, ...)       (radial Green's function with exact
-%                                         eval, see KERNEL3D.RADGREEN)
-%      'radpp'                           (kernels from a piecewise polynomial
-%                                         fit of a radial Green's function,
-%                                         see KERNEL3D.RADPP)
-%      'zero'/'zeros'                    (no type needed)
-%      'lap2d'                           's', 'sp', 'sg', 's2trans' (2D, surfer in z = 0)
-%      'helm2d'                          's', 'sp', 'sg', 's2trans' (2D, surfer in z = 0)
-%      'flex2d'    ('plate')             's', 'sp', 'sg', 'clamped_plate_bcs',
-%                                        'supported_plate_bcs', 'free_plate_bcs',
-%                                        'flex_varalpha' ('varcoef')
-%                                        (2D, surfer in z = 0)
-%      'one'/'ones'                      (no type needed)
+%   Constructors (see e.g. "help kernel3d.helm3d" for the types):
+%      kernel3d('lap',  type, [coefs])      Laplace
+%      kernel3d('helm', type, zk, [coefs])  Helmholtz
+%      kernel3d('stok', type, [coefs])      Stokes
+%      kernel3d('em',   type, zk, [alpha])  Maxwell; alpha is required
+%                                           for 'nrccie-bc'
+%      kernel3d('bel',  type, [zk])         Beltrami; the remainder
+%                                           types include the identity term
+%      kernel3d('lap2d', type, [coefs])     2D Laplace, surfer in z = 0
+%      kernel3d('helm2d', type, zk, [coefs])
+%                                           2D Helmholtz, surfer in z = 0
+%      kernel3d('flex2d', type, zk, [nu])   2D plate, surfer in z = 0
+%      kernel3d(@green, type, ...)          radial Green's function
+%      kernel3d('radpp', @green, rmax, type) fit of a radial Green's
+%                                           function
+%      kernel3d('eye', [D])                 identity term D*sigma(x)
+%      kernel3d('zero', [m n])              zero
+%      kernel3d('ones', m, n)               constant
+%      kernel3d(@f)                         custom kernel with eval = f;
+%                                           set getquad, fmm, and
+%                                           get_overs_orders as needed
 %
-%   Some kernels accept extra parameters as trailing arguments, e.g.
-%   the combined-layer Laplace kernel:
+%   Jumps:
+%   Kernels give the principal value on the surface, without any jump.
+%   The jump terms can be added explicitly with kernel3d('eye'). For
+%   example, the boundary operator for an exterior Neumann problem is
+%      kernel3d('lap', 'sp') + kernel3d('eye', -0.5)
 %
-%      K = KERNEL3D('laplace', 'c', [alpha, beta])
+%   Kernels support many common operations, such as arithmetic:
+%      K1 + K2, K1 - K2, c*K, A.*K, M*K, K*N (see KERNEL3D/MTIMES)
+%   and assembly into block systems:
+%      K = [K11 K12; K21 K22]
+%   Laplace, Helmholtz, radgreen, and radpp kernels also support target
+%   derivatives:
+%      grad(K), normaltrace(K)
 %
-%   The kernel class stores the following data:
+%   Densities and outputs are interleaved by point: for opdims = [m n],
+%   component a of target i is row (i-1)*m + a.
 %
-%      K.eval(srcinfo, targinfo)
-%         Function handle.  Evaluates the kernel matrix between sources
-%         and targets. Returns an (opdims(1)*nt) x (opdims(2)*ns) matrix.
+%   Properties (nt targets, ns sources):
+%      opdims       [m n], outputs per target and inputs per source
+%      eval         @(src, targ) -> (m*nt x n*ns) kernel values
+%      getquad      @(S, eps, targ, opts) -> sparse near-field
+%                   quadrature, replacing the smooth rule
+%      fmm          @(eps, src, targ, sigma) -> potential of the
+%                   density sigma
+%      diag         [] or @(targ) -> (m*nt x n) identity blocks,
+%                   typically built by kernel3d('eye')
+%      kernel_order -1, 0 or 1, like S, D or D'; used to choose
+%                   oversampling
+%      get_overs_orders  (hidden) @(S, targ, eps) -> (npatches x 1)
+%                   oversampling orders for the smooth rule
+%      src_fields, targ_fields  fields eval needs besides r, e.g. {'n'}
+%      name, type   strings identifying the kernel
 %
-%      K.getquads(S, eps, dpars, targinfo, opts)
-%         Function handle.  Returns the near-quadrature struct Q.
+%   Methods:
+%      eval_mask    K.eval_mask(src, targ), eval with coincident
+%                   source and target points set to zero
 %
-%      K.fmm(eps, s, t, sigma)
-%         Function handle.  K.fmm(eps, s, t, sigma) evaluates the FMM for
-%         the corresponding kernel with density sigma from sources s to
-%         targets t with accuracy eps.
-%
-%      K.kernel_order - kernel order, used to get oversampling orders. 
-%         Options are  -1 (single layer), 0 (double layer), 1 (derivative
-%         of double layer).
-%      K.zk        - wavenumber
-%      K.ifcomplex - 0 if kernel is real-valued, 1 if complex-valued
-%      K.opdims    - [m n], operator dimensions (scalar kernels: [1 1])
-%      K.params    - struct of kernel parameters (e.g. coefs)
-%
-%      K.src_fields  - source fields expected by K.eval. ('r' is assumed)
-%      K.targ_fields - target fields expected by K.eval. ('r' is assumed)
-%
-%      K.diag - identity/self ("Dirac delta") term. [] means none.
-%         Otherwise a function handle @(t) returning an
-%         (opdims(1)*nt) x opdims(2) array, the per-point blocks D(x)
-%         stacked by target, giving the operator
-%           (D*sigma)(x) = D(x) * sigma(x),
-%         i.e. the multiplier on delta(x-y). With diag set,
-%           surfermat(S, kern) == D + surfermat(S, kern_without_diag)
-%         Build with KERNEL3D.EYE, e.g. K = kernel3d('l','d') + kernel3d.eye(-0.5)
+%   See also SURFERMAT, SURFERMATAPPLY, SURFERMATSOLVE, SURFERKERNEVAL,
+%   SURFERKERNEVALMAT, KERNEL3D.EYE, KERNEL3D.RADGREEN.
 %
     properties
 
@@ -131,6 +127,8 @@ classdef kernel3d
                         obj = kernel3d.helm2d(varargin{:});
                     case {'flex2d', 'plate'}
                         obj = kernel3d.flex2d(varargin{:});
+                    case {'eye', 'identity'}
+                        obj = kernel3d.eye(varargin{:});
                     case {'o', 'one', 'ones'}
                         if ~isempty(varargin)
                             obj = kernel3d.ones(varargin{:});

@@ -128,11 +128,11 @@ ii = randi(3*S.npts, 60, 1);
 jj = [randi(3*S.npts, 60, 1); ii];
 ii = [ii; ii];                     % include diagonal entries
 
-opts_sm = struct('selfquad', false, 'adaptive_correction', false, 'ifoversamp', 0);
-Asmth = surfermat(S, kern, eps, opts_sm);
-opts_sm.nonsmoothonly = true;
-Qd = surfermat(S, kern, eps, opts_sm);
+% smooth rule plus an identity-only Qd
+Qd = surfermat(S, kernel3d.eye(-0.5*eye(3)), eps, ...
+    struct('nonsmoothonly', true, 'ifoversamp', 0));
 assert(nnz(Qd) == 3*S.npts, 'expected only the identity term in Qd');
+Asmth = surfermat(S, kern, eps, struct('forcesmooth', true, 'ifoversamp', 0)) + Qd;
 err = norm(byindex.kernbyindex(ii, jj, S, kern, Qd) - Asmth(ii,jj), 'fro') ...
     / norm(Asmth(ii,jj), 'fro');
 assert(err < tol, 'diag term, identity only: %.2e', err);
@@ -158,7 +158,6 @@ function test_extra_targ_field()
 % term comes from Qsparse.
 
 eps = 1e-4;  tol = 1e-3;
-opts_sm = struct('selfquad', false, 'adaptive_correction', false, 'ifoversamp', 0);
 
 S1 = geometries.ellipsoid([1,1,1.2], [2,2,2], [],      4);
 S2 = geometries.ellipsoid([1,1,1],   [2,2,2], [4;0;0], 4);
@@ -166,9 +165,10 @@ srfrs = [S1, S2];
 
 kern = kernel3d('bel', 'rlb');
 
-Asmth = surfermat(srfrs, kern, eps, opts_sm);
-opts_sm.nonsmoothonly = true;
-Qd = surfermat(srfrs, kern, eps, opts_sm);
+% smooth rule plus an identity-only Qd
+Qd = surfermat(srfrs, kernel3d.eye(), eps, ...
+    struct('nonsmoothonly', true, 'ifoversamp', 0));
+Asmth = surfermat(srfrs, kern, eps, struct('forcesmooth', true, 'ifoversamp', 0)) + Qd;
 
 ii = randi(size(Asmth,1), 80, 1);
 jj = [randi(size(Asmth,2), 80, 1); ii];

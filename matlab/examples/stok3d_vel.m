@@ -92,7 +92,7 @@ hold off
 colorbar
 
 %%
-figure(3);clf
+figure(4);clf
 xxstream = linspace(-4,4,15);
 [startX,startY,startZ] = meshgrid([-1],xxstream,xxstream);
 l = streamline(XX,YY,ZZ,utotx,utoty,utotz,startX,startY,startZ);

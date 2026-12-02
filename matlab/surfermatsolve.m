@@ -116,6 +116,9 @@ if any(strcmp(solver,{'rskelf','ifmm'}))
     end
 end
 
+if ~isempty(cors) && isempty(objover)
+    error('surfermatsolve: cors was passed without objover. Pass the objover returned by surfermat with cors.');
+end
 checkcors = ~isempty(cors) && get_opt(opts, 'checkcors', true);
 
 surfers = surferobj;
@@ -137,6 +140,7 @@ case 'gmres'
         opts.unif_nover = get_opt(opts, 'unif_nover', numel(kern) == 1);
         coropts = opts;
         coropts.corrections = 1;
+        coropts.objover = objover;
         [cors,objover] = surfermat(surferobj,kern,eps,coropts);
     end
     sysapply = @(x) surfermatapply(surferobj, kern, x, eps, objover, cors, opts);
@@ -164,13 +168,14 @@ case 'dense'
     matopts.corrections = 0;
     matopts.nonsmoothonly = 0;
     if isempty(cors)
+        matopts.objover = objover;
         A = surfermat(surferobj, kern, eps, matopts);
     else
         % smooth rule + supplied corrections
         matopts.forcesmooth = 1;
         matopts.ifreturnovers = 0;
         [A, novers] = surfermat(surferobj, kern, eps, matopts);
-        if ~isempty(objover) && ~overs_match(objover, novers, surfers)
+        if ~overs_match(objover, novers, surfers)
             error('surfermatsolve: objover orders do not match surfermat');
         end
         A = A + cors;
@@ -305,8 +310,7 @@ end
 function ok = overs_match(objover, novers, surfers)
 % Compare the effective patch orders in objover to those from surfermat.
 ns = numel(surfers);
-precomputed = iscell(objover) && numel(objover) == 2 && ...
-    (iscell(objover{1}) || isa(objover{1}, 'surfer'));
+precomputed = iscell(objover) && numel(objover) == 2 && ~isnumeric(objover{1});
 if precomputed
     so = objover{1};
     if ~iscell(so)

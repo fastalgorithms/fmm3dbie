@@ -13,6 +13,7 @@ test_eval_nooversamp();
 test_target_patch_ids();
 test_cell_lists();
 test_custom_nooversamp();
+test_supplied_orders();
 
 
 function test_cell_lists()
@@ -73,7 +74,7 @@ end
 
 
 function test_target_patch_ids()
-% Surface target metadata refers to each source, including merged targets.
+% Surface target metadata refers to each source.
 
 S1 = slicesurfer(geometries.sphere(1,1,[],5,1),1);
 shift = mean(S1.n,2);
@@ -87,13 +88,35 @@ cross = surferkernevalmat(S2,kern,t,eps,opts);
 ref = [self,cross];
 A = surferkernevalmat([S1,S2],kern,S1,eps,opts);
 check_close(A,ref,1e-9,'source-local target patch IDs');
+% S1's patch ids do not line up with S2, so this warns (silenced here)
+w = warning('off','SURFERKERNEVALMAT:patchid');
 check_close(surferkernevalmat(S2,kern,S1,eps,opts),cross,1e-9,'foreign surfer target');
+warning(w);
 
 srfrs = [S1,S2];
-targets = merge(srfrs);
-A = surferkernevalmat(srfrs,kern,targets,eps,opts);
-ref = surfermat(srfrs,kern,eps,opts);
+Smerged = merge(srfrs);
+A = surferkernevalmat(Smerged,kern,Smerged,eps,opts);
+ref = surfermat(Smerged,kern,eps,opts);
 check_close(A,ref,1e-8,'merged surface target IDs');
+
+% identity terms at on-surface targets match surfermat, for a surfer
+% target and for a struct target with patch_id and uvs_targ
+kd = kernel3d('l','d') + kernel3d('eye',-0.5);
+ref = surfermat(S1,kd,eps,opts);
+check_close(surferkernevalmat(S1,kd,S1,eps,opts),ref,1e-8,'diag, surfer target');
+t1 = struct('r',S1.r,'n',S1.n,'du',S1.du,'dv',S1.dv, ...
+    'patch_id',S1.patch_id,'uvs_targ',S1.uvs_targ);
+check_close(surferkernevalmat(S1,kd,t1,eps,opts),ref,1e-8,'diag, struct target');
+% patch ids that do not line up with any source give a warning
+w = warning('error','SURFERKERNEVALMAT:patchid');
+caught = false;
+try
+    surferkernevalmat(S2,kern,S1,eps,opts);
+catch err
+    caught = strcmp(err.identifier,'SURFERKERNEVALMAT:patchid');
+end
+warning(w);
+assert(caught, 'no warning for mismatched patch ids');
 
 targets = oversample(S1,6);
 S = S1-targets.r(:,1);
@@ -131,14 +154,26 @@ for ns = 1:3
         A = surfermat(srfrs,kern,eps,opts);
         opts.corrections = true;
         [cors,objover] = surfermat(srfrs,kern,eps,opts);
+        [~,novers] = surfermat(srfrs,kern,eps,setfield(opts,'ifreturnovers',0));
+        check_close(surfermat(srfrs,kern,eps,setfield(opts,'objover',novers)), ...
+            cors,1e-12,'supplied oversampling orders');
         dens = complex(randn(size(A,2),2),randn(size(A,2),2));
         for usefmm = [false,true]
             opts.usefmm = usefmm;
-            for ov = {objover, []}
+            % precomputed oversampled surfers, or just the orders
+            for ov = {objover, novers}
                 pot = surfermatapply(srfrs,kern,dens,eps,ov{1},cors,opts);
                 check_close(pot,A*dens,1e-6,'apply options');
             end
         end
+        % cors without objover is an error
+        caught = false;
+        try
+            surfermatapply(srfrs,kern,dens,eps,[],cors,opts);
+        catch
+            caught = true;
+        end
+        assert(caught, 'cors without objover was accepted');
     end
 end
 
@@ -184,10 +219,11 @@ opts = struct('ifoversamp',false,'l2scale',true);
 A = surfermat(S,kern,eps,opts);
 opts.corrections = true;
 [cors,objover] = surfermat(S,kern,eps,opts);
+[~,novers] = surfermat(S,kern,eps,setfield(opts,'ifreturnovers',0));
 dens = randn(S.npts,2);
 for usefmm = [false,true]
     opts.usefmm = usefmm;
-    for ov = {objover,[]}
+    for ov = {objover,novers}
         pot = surfermatapply(S,kern,dens,eps,ov{1},cors,opts);
         check_close(pot,A*dens,1e-6,'multiple patches');
     end
@@ -255,7 +291,7 @@ A = surferkernevalmat(S,kern,targs,eps,struct('ifoversamp',false));
 opts = struct('corrections',cors,'objover',{orders},'usefmm',false);
 check_close(surferkerneval(S,kern,dens,targs,eps,opts),A*dens,1e-12,'numeric evaluation');
 
-% Supplied corrections work with shared, explicit, or recomputed orders.
+% Supplied corrections work with shared or explicit orders.
 srfrs = [S,S+[3;0;0]];
 opts = struct('ifoversamp',false,'corrections',true,'ifreturnovers',false);
 [cors,orders] = surferkernevalmat(srfrs,kern,S,eps,opts);
@@ -263,9 +299,8 @@ A = surferkernevalmat(srfrs,kern,S,eps,struct('ifoversamp',false));
 dens = randn(2*S.npts,2);
 for usefmm = [false,true]
     opts = struct('corrections',cors,'usefmm',usefmm);
-    for ov = {orders,{NaN},NaN,[]}
+    for ov = {orders,{NaN},NaN}
         opts.objover = ov{1};
-        opts.ifoversamp = ~isempty(ov{1});
         pot = surferkerneval(srfrs,kern,dens,S,eps,opts);
         check_close(pot,A*dens,1e-6,'evaluation order options');
     end
@@ -560,3 +595,31 @@ err = norm(u - A*dens) / norm(A*dens);
 assert(err < 1e-5, 'batched surferkerneval: err %.2e', err);
 
 end
+
+
+function test_supplied_orders()
+% opts.objover gives the same matrices as the orders computed internally,
+% in either objover format.
+
+S = slicesurfer(geometries.ellipsoid([1,1.2,1.5],[1,1,1],[],4), 1);
+srfrs = [S, S+[3;0;0]];
+kern = kernel3d('l','d');
+eps = 1e-8;
+targs = struct('r', [0.5 3.2; 0.1 -0.2; 1.8 1.6]);
+opts = struct('corrections',true);
+
+[cors,ov] = surferkernevalmat(srfrs,kern,targs,eps,opts);
+[~,orders] = surferkernevalmat(srfrs,kern,targs,eps,setfield(opts,'ifreturnovers',0));
+for o = {orders, ov}
+    check_close(surferkernevalmat(srfrs,kern,targs,eps,setfield(opts,'objover',o{1})), ...
+        cors,1e-12,'surferkernevalmat supplied orders');
+end
+
+[cors,ov] = surfermat(srfrs,kern,eps,opts);
+[~,orders] = surfermat(srfrs,kern,eps,setfield(opts,'ifreturnovers',0));
+for o = {orders, ov}
+    check_close(surfermat(srfrs,kern,eps,setfield(opts,'objover',o{1})), ...
+        cors,1e-12,'surfermat supplied orders');
+end
+end
+
